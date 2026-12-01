@@ -22,6 +22,7 @@
       <div class="panel_s"><div class="panel-body">
         <h4 class="tw-font-semibold" style="margin-top:0">⚙️ عام</h4>
         <div class="form-group"><label>الشرايح (بونص كامل، نص بونص، مفيش بونص) — تحت آخر رقم = قعدة متابعة</label><input name="dse_kpi_tiers" value="<?= $o('dse_kpi_tiers', '90,80,70'); ?>" class="form-control" dir="ltr"></div>
+        <div class="form-group"><label>الشهر بيبدأ يوم (شهر المرتبات — 26 يعني من 26 لـ 25 · 1 = الشهر العادي)</label><input type="number" min="1" max="28" name="dse_kpi_month_start_day" value="<?= $o('dse_kpi_month_start_day', '26'); ?>" class="form-control"></div>
         <div class="form-group"><label>خطة اليوم لازم تتكتب قبل الساعة</label><input type="number" min="8" max="18" name="dse_kpi_morning_hour" value="<?= $o('dse_kpi_morning_hour', '11'); ?>" class="form-control"></div>
         <div class="form-group"><label>أيام الإجازة (0 الأحد · 5 الجمعة · 6 السبت)</label><input name="dse_kpi_weekend" value="<?= $o('dse_kpi_weekend', '5,6'); ?>" class="form-control" dir="ltr"></div>
         <div class="form-group"><label>مين يوصله التقرير الأسبوعي (الأحد)</label><input name="dse_kpi_report_ids" value="<?= $o('dse_kpi_report_ids', '1'); ?>" class="form-control" dir="ltr"></div>

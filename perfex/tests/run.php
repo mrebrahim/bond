@@ -1445,6 +1445,7 @@ require_once __DIR__ . '/../modules/dse_kpi/models/Dse_kpi_model.php';
 require_once __DIR__ . '/../modules/dse_studio/models/Dse_ratings_model.php';
 foreach (dse_kpi_schema() as $t => $def) { foreach (dse_kpi_create_sql($t, $def, 'tbl', 'sqlite') as $sql) { $db->pdo->exec(str_replace('`', '"', $sql)); } }
 foreach (dse_kpi_default_options() as $ok => $ov) { add_option($ok, $ov); }
+update_option('dse_kpi_month_start_day', '1'); // اختبارات المؤشرات على الشهر العادي — شهر المرتبات (26 لـ 25) ليه اختبار لوحده
 function renderk($view, $vars) {
     extract($vars);
     ob_start();
@@ -1656,6 +1657,32 @@ test('صفحات الـ KPI وصفحة التقييم بتترسم', function ()
     ok(strpos($bad, 'اللينك ده مش شغال') !== false);
 });
 
+test('شهر المرتبات من 26 لـ 25: الحدود · الشهر الحالي · التاسك يوم 28/11 بتتحسب في ديسمبر · القفل بعد يوم 25', function () {
+    $d = new FakeDb();
+    foreach (dse_kpi_schema() as $t => $def) { foreach (dse_kpi_create_sql($t, $def, 'tbl', 'sqlite') as $sql) { $d->pdo->exec(str_replace('`', '"', $sql)); } }
+    $d->pdo->exec('CREATE TABLE tblstaff (staffid INTEGER PRIMARY KEY, firstname TEXT, lastname TEXT, email TEXT, active INT, admin INT)');
+    $d->pdo->exec('CREATE TABLE tbltasks (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, dateadded TEXT, startdate TEXT, duedate TEXT, datefinished TEXT, status INT, addedfrom INT)');
+    $d->pdo->exec('CREATE TABLE tbltask_assigned (id INTEGER PRIMARY KEY AUTOINCREMENT, staffid INT, taskid INT)');
+    $d->insert('tblstaff', ['staffid' => 7, 'firstname' => 'أندرو', 'lastname' => 'إسحاق', 'email' => 'a@x', 'active' => 1, 'admin' => 0]);
+    update_option('dse_kpi_month_start_day', '26');
+    $k = new Dse_kpi_model(); $k->db = $d;
+    $k->fixed_time = strtotime('2026-12-10 12:00:00');
+    ok($k->range('2026-12') === ['2026-11-26', '2026-12-25', '2026-12-10'], json_encode($k->range('2026-12')));
+    ok($k->range('2027-01')[0] === '2026-12-26' && $k->range('2027-03')[1] === '2027-03-25');
+    ok($k->period_of() === '2026-12' && $k->period_of('2026-12-25') === '2026-12' && $k->period_of('2026-12-26') === '2027-01' && $k->period_of('2026-11-26') === '2026-12');
+    ok($k->period_text('2026-12') === '26/11 – 25/12/2026', $k->period_text('2026-12'));
+    $d->insert('tbltasks', ['name' => 'تصوير', 'dateadded' => '2026-11-29 09:00:00', 'duedate' => '2026-11-29', 'datefinished' => '2026-11-29 16:00:00', 'status' => 5, 'addedfrom' => 7]);
+    $d->insert('tbltask_assigned', ['staffid' => 7, 'taskid' => 1]);
+    $r = $k->compute(7, '2026-12');
+    ok(strpos($r['metrics']['deadline']['value'], '1 تاسك') === 0 && $r['metrics']['deadline']['score'] == 100, json_encode($r['metrics']['deadline'], JSON_UNESCAPED_UNICODE));
+    // 26/11 (خميس) → 10/12 الساعة 12: الأحد للخميس = 11 يوم · الخطة يوم 29/11 بس
+    ok(strpos($r['metrics']['plan_morning']['value'], '1 من 11') === 0, $r['metrics']['plan_morning']['value']);
+    throws(function () use ($k) { $k->snapshot_month('2026-12'); }, 'لسه مخلصش');
+    $k->fixed_time = strtotime('2026-12-26 08:00:00');
+    ok($k->snapshot_month('2026-12') === 1, 'بيتقفل يوم 26');
+    update_option('dse_kpi_month_start_day', '1');
+});
+
 test('بلاجين الـ KPI لوحدها (من غير الاستوديو): التاسكات شغالة والمؤشرات التانية من غير داتا', function () {
     $d = new FakeDb();
     foreach (dse_kpi_schema() as $t => $def) { foreach (dse_kpi_create_sql($t, $def, 'tbl', 'sqlite') as $sql) { $d->pdo->exec(str_replace('`', '"', $sql)); } }
@@ -1666,6 +1693,7 @@ test('بلاجين الـ KPI لوحدها (من غير الاستوديو): ا�
     $d->insert('tblstaff', ['staffid' => 16, 'firstname' => 'مارينا', 'lastname' => 'سامح', 'email' => 'm@x', 'active' => 1, 'admin' => 0]);
     $d->insert('tbltasks', ['name' => 'متابعة', 'dateadded' => '2028-03-01 09:00:00', 'duedate' => '2028-03-01', 'datefinished' => '2028-03-01 15:00:00', 'status' => 5, 'addedfrom' => 16]);
     $d->insert('tbltask_assigned', ['staffid' => 16, 'taskid' => 1]);
+    update_option('dse_kpi_month_start_day', '1');
     $k = new Dse_kpi_model(); $k->db = $d; $k->fixed_time = strtotime('2028-03-02 10:00:00'); // قبل الضهر ← النهارده لسه مبيتحسبش
     Dse_kpi_model::reset_schema_check();
     $k->track_tasks();

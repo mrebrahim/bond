@@ -11,7 +11,7 @@
     <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between">
       <div>
         <h4 class="tw-font-semibold" style="margin:0"><?= html_escape($r['name']); ?> <small><?= html_escape($r['role_label']); ?></small></h4>
-        <div class="text-muted"><?= html_escape($month); ?><?= !empty($r['frozen']) ? ' · 🔒 الشهر اتقفل' : ($month === date('Y-m') ? ' · لحد النهارده' : ''); ?></div>
+        <div class="text-muted"><?= html_escape($month); ?> (<?= html_escape($period ?? ''); ?>)<?= !empty($r['frozen']) ? ' · 🔒 الشهر اتقفل' : ($month === ($current ?? date('Y-m')) ? ' · لحد النهارده' : ''); ?></div>
       </div>
       <div style="text-align:center"><div class="big" style="color:<?= dse_kpi_color($r['total']); ?>"><?= $r['total'] === null ? '—' : $r['total'] . '%'; ?></div><span class="label label-<?= $r['tier'][2]; ?>"><?= $r['tier'][1]; ?></span></div>
       <div>

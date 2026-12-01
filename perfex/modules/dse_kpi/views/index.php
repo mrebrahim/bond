@@ -1,6 +1,6 @@
 <?php defined('BASEPATH') or exit('No direct script access allowed'); ?>
 <?php init_head(); ?>
-<?php $prev = date('Y-m', strtotime($month . '-01 -1 month')); $next = date('Y-m', strtotime($month . '-01 +1 month')); $past = $month < date('Y-m'); ?>
+<?php $prev = date('Y-m', strtotime($month . '-01 -1 month')); $next = date('Y-m', strtotime($month . '-01 +1 month')); $current = $current ?? date('Y-m'); $past = $month < $current; ?>
 <style>
 .dse-kpi .bar{height:8px;background:#eef2f7;border-radius:6px;overflow:hidden}.dse-kpi .bar>div{height:100%}
 .dse-kpi .big{font-size:26px;font-weight:700;line-height:1}
@@ -11,10 +11,10 @@
 <div id="wrapper"><div class="content dse-kpi">
   <div class="panel_s"><div class="panel-body">
     <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between">
-      <h4 class="tw-font-semibold" style="margin:0">📊 KPI الموظفين — <?= html_escape($month); ?> <?= $past ? '' : '<small class="text-muted">(لحد النهارده — بيتحدث لوحده)</small>'; ?></h4>
+      <h4 class="tw-font-semibold" style="margin:0">📊 KPI الموظفين — <?= html_escape($month); ?> <small class="text-muted">(<?= html_escape($period ?? ''); ?>)<?= $past ? '' : ' — لحد النهارده، بيتحدث لوحده'; ?></small></h4>
       <div>
         <a class="btn btn-default btn-sm" href="?month=<?= $prev; ?>">→ <?= $prev; ?></a>
-        <a class="btn btn-default btn-sm" href="?month=<?= date('Y-m'); ?>">الشهر ده</a>
+        <a class="btn btn-default btn-sm" href="?month=<?= html_escape($current); ?>">الشهر ده</a>
         <a class="btn btn-default btn-sm" href="?month=<?= $next; ?>"><?= $next; ?> ←</a>
         <a class="btn btn-default btn-sm" href="<?= admin_url('dse_kpi/settings'); ?>">⚙️ الأدوار والأوزان</a>
       </div>

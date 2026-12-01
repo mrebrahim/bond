@@ -199,13 +199,42 @@ class Dse_kpi_model extends App_Model
         return $month;
     }
 
-    /** [أول الشهر, آخره, لحد فين نحسب (النهارده لو الشهر ده)] */
-    private function range($month)
+    /** الشهر بيبدأ يوم كام (شهر المرتبات: من 26 لـ 25) */
+    private function start_day()
     {
-        $start = $month . '-01';
-        $end   = date('Y-m-t', strtotime($start));
-        $until = min($end, $this->today());
-        return [$start, $end, $until];
+        $d = (int) $this->opt('dse_kpi_month_start_day', 26);
+        return $d >= 2 && $d <= 28 ? $d : 1;
+    }
+
+    /**
+     * [أول الشهر, آخره, لحد فين نحسب (النهارده لو الشهر ده)]
+     * الشهر بيتسمّى بشهر المرتب: "2026-12" = من 26/11 لـ 25/12 (لو البداية 26)
+     */
+    public function range($month)
+    {
+        $sd = $this->start_day();
+        if ($sd === 1) {
+            $start = $month . '-01';
+            $end   = date('Y-m-t', strtotime($start));
+        } else {
+            $start = date('Y-m', strtotime($month . '-01 -1 month')) . '-' . sprintf('%02d', $sd);
+            $end   = $month . '-' . sprintf('%02d', $sd - 1);
+        }
+        return [$start, $end, min($end, $this->today())];
+    }
+
+    /** الشهر اللي فيه تاريخ معيّن (بعد يوم البداية ← الشهر الجاي) */
+    public function period_of($date = null)
+    {
+        $ts = $date ? strtotime($date) : $this->t();
+        $sd = $this->start_day();
+        return $sd > 1 && (int) date('j', $ts) >= $sd ? date('Y-m', strtotime(date('Y-m-01', $ts) . ' +1 month')) : date('Y-m', $ts);
+    }
+
+    public function period_text($month)
+    {
+        [$a, $b] = $this->range($month);
+        return date('d/m', strtotime($a)) . ' – ' . date('d/m/Y', strtotime($b));
     }
 
     private function workdays($from, $to)
@@ -359,10 +388,10 @@ class Dse_kpi_model extends App_Model
         $items = [];
         foreach ($tasks as $t) {
             $is_rev = isset($tagged[(int) $t['id']]) || $this->is_revision($t);
-            if ($is_rev && substr($t['dateadded'], 0, 7) === $month) {
+            if ($is_rev && substr($t['dateadded'], 0, 10) >= $start && substr($t['dateadded'], 0, 10) <= $end) {
                 $rev++;
                 $items[] = '"' . $t['name'] . '" ' . dse_kpi_day($t['dateadded']);
-            } elseif (!$is_rev && $this->finished($t) && substr($t['datefinished'], 0, 7) === $month) {
+            } elseif (!$is_rev && $this->finished($t) && substr($t['datefinished'], 0, 10) >= $start && substr($t['datefinished'], 0, 10) <= $end) {
                 $base++;
             }
         }
@@ -884,7 +913,7 @@ class Dse_kpi_model extends App_Model
     {
         $this->ensure_schema();
         $this->month_ok($month);
-        if ($month >= date('Y-m', $this->t())) {
+        if ($month >= $this->period_of()) {
             throw new Exception('الشهر لسه مخلصش');
         }
         $n = 0;

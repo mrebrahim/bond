@@ -16,7 +16,7 @@ class Dse_kpi extends AdminController
     private function month()
     {
         $m = (string) $this->input->get('month');
-        return preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $m) ? $m : date('Y-m');
+        return preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $m) ? $m : $this->k->period_of();
     }
 
     /** لوحة كل الموظفين — للأدمن */
@@ -29,7 +29,8 @@ class Dse_kpi extends AdminController
             access_denied(DSE_KPI_MODULE_NAME);
         }
         $month = $this->month();
-        $this->load->view('index', ['title' => _l('dse_kpi'), 'month' => $month, 'rows' => $this->k->overview($month), 'roles' => $this->k->staff_roles()]);
+        $this->load->view('index', ['title' => _l('dse_kpi'), 'month' => $month, 'rows' => $this->k->overview($month), 'roles' => $this->k->staff_roles(),
+            'current' => $this->k->period_of(), 'period' => $this->k->period_text($month)]);
     }
 
     /** كارت موظف: كل مؤشر ودرجته وليه اتخصم — الموظف يشوف بتاعه بس */
@@ -45,7 +46,8 @@ class Dse_kpi extends AdminController
             set_alert('warning', 'الموظف ده مالوش دور في الـ KPI — حدده من الإعدادات');
             redirect(admin_url(is_admin() ? 'dse_kpi/settings' : 'dashboard'));
         }
-        $this->load->view('staff', ['title' => 'KPI — ' . $r['name'], 'month' => $month, 'r' => $r, 'history' => $this->k->history($sid, $month)]);
+        $this->load->view('staff', ['title' => 'KPI — ' . $r['name'], 'month' => $month, 'r' => $r, 'history' => $this->k->history($sid, $month),
+            'current' => $this->k->period_of(), 'period' => $this->k->period_text($month)]);
     }
 
     /** تقييم المدير / checklist الـ HR (بتعليق إجباري) */
@@ -73,7 +75,7 @@ class Dse_kpi extends AdminController
             try {
                 $this->k->save_roles((array) $this->input->post('role'));
                 $this->k->save_weights((array) $this->input->post('w'));
-                foreach (['dse_kpi_tiers', 'dse_kpi_weekend', 'dse_kpi_morning_hour', 'dse_kpi_report_ids'] as $o) {
+                foreach (['dse_kpi_tiers', 'dse_kpi_weekend', 'dse_kpi_morning_hour', 'dse_kpi_report_ids', 'dse_kpi_month_start_day'] as $o) {
                     if ($this->input->post($o) !== null) {
                         update_option($o, trim((string) $this->input->post($o)));
                     }

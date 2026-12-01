@@ -5,7 +5,7 @@ defined('BASEPATH') or exit('No direct script access allowed');
 /*
 Module Name: Digital Solution — KPI الموظفين
 Description: KPI أوتوماتيك لكل موظف من تاسكات Perfex (بالميعاد الأصلي والترحيل) وتقييم العملاء والـ CRM وبلاجين الاستوديو — مع سبب كل خصم وتقييم مدير بتعليق.
-Version: 1.0.1
+Version: 1.0.2
 Requires at least: 3.0.*
 Author: Digital Solution
 */
@@ -69,7 +69,7 @@ function dse_kpi_cron()
             return;
         }
         update_option('dse_kpi_last_daily', date('Y-m-d'));
-        $k->snapshot_month(date('Y-m', strtotime(date('Y-m-01') . ' -1 month')));
+        $k->snapshot_month(date('Y-m', strtotime($k->period_of() . '-01 -1 month'))); // الشهر اللي خلص يوم 25
         if ((int) date('w') === 0 && get_option('dse_kpi_last_report') !== date('Y-m-d')) {
             update_option('dse_kpi_last_report', date('Y-m-d'));
             dse_kpi_send_report($k);
@@ -85,7 +85,7 @@ function dse_kpi_send_report($k)
     $CI->load->model('emails_model');
     $ids   = array_filter(array_map('intval', preg_split('/[\s,;]+/', (string) get_option('dse_kpi_report_ids'))));
     $where = $ids ? 'staffid IN (' . implode(',', $ids) . ')' : 'admin = 1';
-    $html  = $k->weekly_report_html(date('Y-m'));
+    $html  = $k->weekly_report_html($k->period_of());
     foreach ($CI->db->query('SELECT email FROM ' . db_prefix() . 'staff WHERE active = 1 AND ' . $where)->result_array() as $s) {
         if (method_exists($CI->emails_model, 'send_simple_email')) {
             $CI->emails_model->send_simple_email($s['email'], '📊 KPI الموظفين — الأسبوع ده', $html);
