@@ -69,8 +69,8 @@ if (!function_exists('dse_kpi_schema')) {
             'dse_kpi_weights'      => '',         // JSON بيغيّر أوزان الأدوار (فاضي = الافتراضي)
             'dse_kpi_tiers'        => '90,80,70', // بونص كامل · نص بونص · مفيش بونص · تحت الأخيرة = قعدة متابعة
             'dse_kpi_staff_view'   => '1',        // الموظف يشوف الـ KPI بتاعه
-            'dse_kpi_weekend'      => '5',        // أيام الإجازة (0 الأحد … 5 الجمعة 6 السبت)
-            'dse_kpi_morning_hour' => '12',       // خطة اليوم لازم تتكتب قبل الساعة دي
+            'dse_kpi_weekend'      => '5,6',      // أيام الإجازة: الجمعة والسبت (0 الأحد … 5 الجمعة 6 السبت)
+            'dse_kpi_morning_hour' => '11',       // الشغل من 9 ← خطة اليوم لازم تتكتب قبل 11
             'dse_kpi_report_ids'   => '1',        // مين يوصله التقرير الأسبوعي
             'dse_kpi_last_report'  => '',
         ];
@@ -80,7 +80,7 @@ if (!function_exists('dse_kpi_schema')) {
     function dse_kpi_ensure_schema($force = false)
     {
         $CI = &get_instance();
-        if (!$force && get_option('dse_kpi_schema_version') === '1') {
+        if (!$force && get_option('dse_kpi_schema_version') === '2') {
             return;
         }
         $driver = ($CI->db->dbdriver ?? 'mysqli') === 'sqlite' ? 'sqlite' : 'mysql';
@@ -94,6 +94,15 @@ if (!function_exists('dse_kpi_schema')) {
         foreach (dse_kpi_default_options() as $k => $v) {
             add_option($k, $v, 0);
         }
-        update_option('dse_kpi_schema_version', '1');
+        if (get_option('dse_kpi_defaults_v2') !== '1') { // 1.0.1: الإجازة جمعة وسبت · الشغل من 9 ← الخطة قبل 11 (لو لسه على القديم)
+            if (get_option('dse_kpi_weekend') === '5') {
+                update_option('dse_kpi_weekend', '5,6');
+            }
+            if (get_option('dse_kpi_morning_hour') === '12') {
+                update_option('dse_kpi_morning_hour', '11');
+            }
+            update_option('dse_kpi_defaults_v2', '1');
+        }
+        update_option('dse_kpi_schema_version', '2');
     }
 }

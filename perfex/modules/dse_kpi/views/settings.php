@@ -22,8 +22,8 @@
       <div class="panel_s"><div class="panel-body">
         <h4 class="tw-font-semibold" style="margin-top:0">⚙️ عام</h4>
         <div class="form-group"><label>الشرايح (بونص كامل، نص بونص، مفيش بونص) — تحت آخر رقم = قعدة متابعة</label><input name="dse_kpi_tiers" value="<?= $o('dse_kpi_tiers', '90,80,70'); ?>" class="form-control" dir="ltr"></div>
-        <div class="form-group"><label>خطة اليوم لازم تتكتب قبل الساعة</label><input type="number" min="8" max="18" name="dse_kpi_morning_hour" value="<?= $o('dse_kpi_morning_hour', '12'); ?>" class="form-control"></div>
-        <div class="form-group"><label>أيام الإجازة (0 الأحد · 5 الجمعة · 6 السبت)</label><input name="dse_kpi_weekend" value="<?= $o('dse_kpi_weekend', '5'); ?>" class="form-control" dir="ltr"></div>
+        <div class="form-group"><label>خطة اليوم لازم تتكتب قبل الساعة</label><input type="number" min="8" max="18" name="dse_kpi_morning_hour" value="<?= $o('dse_kpi_morning_hour', '11'); ?>" class="form-control"></div>
+        <div class="form-group"><label>أيام الإجازة (0 الأحد · 5 الجمعة · 6 السبت)</label><input name="dse_kpi_weekend" value="<?= $o('dse_kpi_weekend', '5,6'); ?>" class="form-control" dir="ltr"></div>
         <div class="form-group"><label>مين يوصله التقرير الأسبوعي (الأحد)</label><input name="dse_kpi_report_ids" value="<?= $o('dse_kpi_report_ids', '1'); ?>" class="form-control" dir="ltr"></div>
         <div class="form-group"><label>الموظف يشوف الـ KPI بتاعه؟</label>
           <select name="dse_kpi_staff_view" class="form-control"><option value="1" <?= get_option('dse_kpi_staff_view') === '1' ? 'selected' : ''; ?>>أيوه — كل واحد يشوف كارته بس</option><option value="0" <?= get_option('dse_kpi_staff_view') !== '1' ? 'selected' : ''; ?>>لأ — للأدمن بس</option></select></div>
@@ -38,7 +38,7 @@
           <details class="mbot10" <?= $rk === 'production' ? 'open' : ''; ?>><summary class="bold" style="cursor:pointer"><?= html_escape($d['label']); ?> <span class="text-muted small" data-sum="<?= $rk; ?>"></span></summary>
             <table class="table table-condensed" style="margin-top:6px"><tbody>
               <?php foreach ($mets as $mk => $m) { ?>
-                <tr><td><?= $m[2] ? '✍️ ' : ''; ?><?= html_escape($m[0]); ?><div class="small text-muted"><?= html_escape(str_replace('{hour}', '12', $m[1])); ?></div></td>
+                <tr><td><?= $m[2] ? '✍️ ' : ''; ?><?= html_escape($m[0]); ?><div class="small text-muted"><?= html_escape(str_replace('{hour}', (string) (get_option('dse_kpi_morning_hour') ?: 11), $m[1])); ?></div></td>
                   <td style="width:90px"><input type="number" min="0" max="100" step="1" name="w[<?= $rk; ?>][<?= $mk; ?>]" value="<?= isset($w[$mk]) ? (float) $w[$mk] : 0; ?>" class="form-control input-sm" data-role="<?= $rk; ?>"></td></tr>
               <?php } ?>
             </tbody></table>

@@ -210,7 +210,7 @@ class Dse_kpi_model extends App_Model
 
     private function workdays($from, $to)
     {
-        $off  = array_map('intval', array_filter(explode(',', (string) $this->opt('dse_kpi_weekend', '5')), 'strlen'));
+        $off  = array_map('intval', array_filter(explode(',', (string) $this->opt('dse_kpi_weekend', '5,6')), 'strlen'));
         $days = [];
         for ($d = strtotime($from); $d <= strtotime($to); $d += 86400) {
             if (!in_array((int) date('w', $d), $off, true)) {
@@ -380,7 +380,7 @@ class Dse_kpi_model extends App_Model
         if (!$this->has('tasks') || !$this->has('task_assigned')) {
             return $this->result(null, '');
         }
-        $hour = (int) $this->opt('dse_kpi_morning_hour', 12);
+        $hour = (int) $this->opt('dse_kpi_morning_hour', 11);
         $last = $until;
         if ($until === $this->today() && (int) date('G', $this->t()) < $hour) {
             $last = date('Y-m-d', strtotime($until) - 86400); // النهارده لسه الصبح
@@ -829,7 +829,7 @@ class Dse_kpi_model extends App_Model
         $this->cache[$ck] = $out; // يمنع اللفة (التيم ليدر ← التيم)
         $sum = 0;
         $w   = 0;
-        $hour = (int) $this->opt('dse_kpi_morning_hour', 12);
+        $hour = (int) $this->opt('dse_kpi_morning_hour', 11);
         foreach ($this->weights($role) as $key => $weight) {
             $def = dse_kpi_metrics()[$key];
             $r   = $this->metric($key, $sid, $month);

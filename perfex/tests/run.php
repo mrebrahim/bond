@@ -1506,8 +1506,8 @@ test('الديدلاين بالميعاد الأصلي · التسليم · ال
     ok(abs($r['metrics']['completion']['score'] - 80) < 0.1, json_encode($r['metrics']['completion'], JSON_UNESCAPED_UNICODE)); // 4 من 5 (فيهم السجل)
     $rt = $r['metrics']['returns']; // تعديل واحد على 3 شغلانات اتسلمت (ميري · د/فادي · هناء) = 33% ← 41.7
     ok(abs($rt['score'] - 41.7) < 0.1 && strpos($rt['value'], '1 تعديل على 3') === 0, json_encode($rt, JSON_UNESCAPED_UNICODE));
-    $pm = $r['metrics']['plan_morning']; // 16 يوم شغل (من غير الجمع) · الصبح: 1 · 2 · 9 · 18
-    ok(strpos($pm['value'], '4 من 16') === 0 && abs($pm['score'] - 25) < 0.1, json_encode($pm, JSON_UNESCAPED_UNICODE));
+    $pm = $r['metrics']['plan_morning']; // 13 يوم شغل (الأحد للخميس) · قبل 11: يوم 1 · 2 · 9 (يوم 18 سبت ويوم 3 الضهر)
+    ok(strpos($pm['value'], '3 من 13') === 0 && abs($pm['score'] - 23.1) < 0.1, json_encode($pm, JSON_UNESCAPED_UNICODE));
     ok($r['metrics']['manager']['score'] === null && $r['metrics']['client_rating']['score'] === null, 'لسه مفيش تقييمات');
     ok($r['total'] !== null && abs($r['coverage'] - 65) < 0.01, 'المؤشرات اللي مالهاش داتا مش داخلة: ' . $r['coverage']);
 });
