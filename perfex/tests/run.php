@@ -1627,8 +1627,9 @@ test('تقييمات العملاء (مارينا): مادونا مش بتختا
     $pid = $m->publish_post($c, 'reel', 'https://instagram.com/p/sami1'); // من غير مين صوّر ومين منتج
     $post = q('SELECT * FROM tbldse_posts WHERE id = ?', [$pid])[0];
     ok((int) $post['shooter_id'] === 7 && $post['editor_id'] === null, 'المصوّر من آخر جلسة');
-    $ask = q("SELECT * FROM tbldse_alerts WHERE dedupe_key = ?", ['rating_ask:' . $pid]);
-    ok(count($ask) === 1 && in_array((int) $ask[0]['id'], $m->new_alerts, true) && strpos($ask[0]['message'], 'اسأل العميل رأيه') !== false, json_encode($ask, JSON_UNESCAPED_UNICODE));
+    ok(q("SELECT id FROM tbldse_alerts WHERE alert_key = 'rating_ask'") === [], 'مفيش إيميل وقت النشر — بييجي في إيميل الصبح');
+    // تنبيه قديم من نسخة 2.0.2 (اتعمل وقت النشر) ← بيتقفل لما رأي العميل يتسجل
+    $db->insert('tbldse_alerts', ['clientid' => $c, 'alert_key' => 'rating_ask', 'dedupe_key' => 'rating_ask:' . $pid, 'message' => 'اسأل العميل', 'priority' => 'normal', 'created_at' => '2028-03-15 10:00:00']);
     ok(!array_filter($m->alerts(false, 500), function ($a) { return in_array($a['alert_key'], ['rating_ask', 'rating_missing'], true); }), 'مش ظاهرة في تنبيهات الاستوديو (الموظفين)');
     $k = new Dse_kpi_model(); $k->db = $db; $k->studio = $m; $k->fixed_time = strtotime('2028-03-16 12:00:00');
     $pend = array_values(array_filter($k->pending_ratings(), function ($p) use ($pid) { return (int) $p['id'] === $pid; }));
@@ -1691,8 +1692,9 @@ test('التقييمات بتبدأ من تاريخ معيّن: القديم م�
     $rt = $GLOBALS['kpi_rt']; $rt->fixed_time = strtotime('2028-03-25 10:00:00');
     ok($rt->check_missing_ratings($m) === [], 'مفيش تنبيه "ماقيّمش" للقديم');
     ok($k->compute(16, '2028-03')['metrics']['ratings_logged']['score'] === null, 'مش محسوب على مارينا');
+    $db->insert('tbldse_alerts', ['clientid' => 1, 'alert_key' => 'rating_ask', 'dedupe_key' => 'rating_ask:' . $old, 'message' => 'من نسخة 2.0.2', 'priority' => 'normal', 'created_at' => '2028-03-19 18:00:00']);
     $a = q("SELECT id FROM tbldse_alerts WHERE dedupe_key = ? AND handled_at IS NULL", ['rating_ask:' . $old]);
-    ok(count($a) === 1, 'تنبيه مارينا للقديم مفتوح لسه');
+    ok(count($a) === 1, 'تنبيه قديم مفتوح');
     $k->fixed_time = strtotime('2028-03-21 09:00:00');
     $k->restart_ratings();
     ok(get_option('dse_kpi_ratings_since') === '2028-03-21 09:00:00' && q('SELECT handled_at FROM tbldse_alerts WHERE id = ?', [$a[0]['id']])[0]['handled_at'] !== null, 'اتقفل');

@@ -5,7 +5,7 @@ defined('BASEPATH') or exit('No direct script access allowed');
 /*
 Module Name: Digital Solution — الاستوديو والباقات
 Description: رصيد الباقات، حجز الاستوديو، السكربتات والنشر، جروبات واتساب العملاء (Evolution API)، وتنبيه العميل اللي مابيصوّرش.
-Version: 2.0.3
+Version: 2.0.4
 Requires at least: 3.0.*
 Author: Digital Solution
 */
@@ -126,8 +126,7 @@ function dse_studio_cron()
         $new = array_merge($CI->dse_studio_model->check_inactive_clients(), $CI->dse_studio_model->check_all_payments(), $CI->dse_studio_model->check_renewals(),
             $CI->dse_studio_model->check_content_runway(), $CI->dse_studio_model->check_packages_ending(),
             $CI->dse_studio_model->check_installments());
-        $CI->load->model(DSE_STUDIO_MODULE_NAME . '/dse_ratings_model');
-        $new = array_merge($new, $CI->dse_ratings_model->check_missing_ratings($CI->dse_studio_model)); // العميل ماقيّمش ← مارينا تكلمه
+        // "العميل ماقيّمش": بقى في إيميل الصبح بتاع بلاجين الـ KPI
         if ($new) {
             dse_studio_notify_staff($new);
         }

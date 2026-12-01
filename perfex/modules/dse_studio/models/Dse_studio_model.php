@@ -1319,14 +1319,7 @@ class Dse_studio_model extends App_Model
             'balance' => $pkg ? $this->balance_text($pkg['id']) : '', 'end_date' => $pkg ? $pkg['end_date'] : '',
             'scheduled_at' => $sched ? $when : '',
         ]);
-        // مارينا: اسألي العميل رأيه وسجّليه (تقييمات العملاء في الـ KPI)
-        $c   = $this->client($clientid);
-        $aid = $this->add_alert($clientid, 'rating_ask', 'rating_ask:' . $id, '🎬 ' . $c['company'] . ': ' . (dse_post_types()[$type]['label'] ?? 'البوست')
-            . ($sched ? ' هينزل ' . dse_day($when) . ' الساعة ' . dse_time($when) : ' نزل ' . dse_day($when))
-            . ' — اسأل العميل رأيه في التصوير والمونتاج والسكربت وسجّله في ⭐ تقييمات العملاء.');
-        if ($aid) {
-            $this->new_alerts[] = $aid;
-        }
+        // سؤال العميل عن رأيه: بلاجين الـ KPI بتبعت لمارينا إيميل الصبح بالفيديوهات اللي نزلت امبارح (مش وقت النشر)
         if ($pkg) {
             $this->check_payment_due($pkg['id']);
         }
