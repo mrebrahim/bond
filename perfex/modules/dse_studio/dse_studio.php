@@ -5,7 +5,7 @@ defined('BASEPATH') or exit('No direct script access allowed');
 /*
 Module Name: Digital Solution — الاستوديو والباقات
 Description: رصيد الباقات، حجز الاستوديو، السكربتات والنشر، جروبات واتساب العملاء (Evolution API)، وتنبيه العميل اللي مابيصوّرش.
-Version: 1.9.8
+Version: 1.9.9
 Requires at least: 3.0.*
 Author: Digital Solution
 */
@@ -165,6 +165,9 @@ function dse_studio_notify_staff(array $alert_ids)
         $ids   = array_filter(array_map('intval', preg_split('/[\s,;]+/', (string) get_option($opt))));
         $where = $ids ? 'staffid IN (' . implode(',', $ids) . ')' : 'admin = 1';
         $staff = $CI->db->query('SELECT staffid, email FROM ' . db_prefix() . 'staff WHERE active = 1 AND ' . $where)->result_array();
+        if (!$staff && $ids) { // الموظفين اللي في الإعدادات مشيوا / اتمسحوا ← التنبيه يروح للأدمنز بدل ما يضيع
+            $staff = $CI->db->query('SELECT staffid, email FROM ' . db_prefix() . 'staff WHERE active = 1 AND admin = 1')->result_array();
+        }
         $subject = ($a['priority'] === 'urgent' ? '⚠️ ' : '') . ($subjects[$a['alert_key']] ?? 'تنبيه من الاستوديو');
         $link    = $a['clientid'] ? 'dse_studio/client/' . $a['clientid'] : 'dse_studio/alerts';
 
