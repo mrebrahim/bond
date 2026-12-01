@@ -1101,6 +1101,39 @@ class Dse_kpi_model extends App_Model
         return count($clean);
     }
 
+    /**
+     * إيميل الصبح لمارينا: الفيديوهات اللي نزلت قبل النهارده ولسه رأي العميل فيها ماتسجلش.
+     * بيرجع null لو مفيش حاجة · وإلا ['subject' => …, 'html' => …, 'count' => …]
+     */
+    public function morning_digest()
+    {
+        $today = $this->today();
+        $rows  = array_values(array_filter($this->pending_ratings(), function ($p) use ($today) { return substr($p['published_at'], 0, 10) < $today; }));
+        if (!$rows) {
+            return null;
+        }
+        $labels = ['reel' => 'ريل', 'design' => 'تصميم', 'youtube' => 'فيديو يوتيوب', 'podcast' => 'حلقة بودكاست'];
+        $last   = date('Y-m-d', strtotime($today) - 86400);
+        $new    = [];
+        $old    = [];
+        foreach ($rows as $p) {
+            $line = '<li><b>' . html_escape($p['company']) . '</b> — ' . ($labels[$p['type']] ?? $p['type']) . ' نزل ' . dse_kpi_day($p['published_at'])
+                . ' · <a href="' . html_escape($p['post_url']) . '">البوست</a></li>';
+            if (substr($p['published_at'], 0, 10) >= $last || $p['days'] <= 2) {
+                $new[] = $line;
+            } else {
+                $old[] = $line;
+            }
+        }
+        $html = '<div dir="rtl" style="font-family:Tahoma,Arial">'
+            . '<h3 style="margin:0 0 6px">⭐ اسأل العملاء دول عن رأيهم</h3>'
+            . '<p style="margin:0 0 10px;color:#475569">ابعت لكل عميل: <b>"رأيك في الفيديو اللي نزل من 5؟ التصوير · المونتاج · الفكرة"</b> وسجّل رده في تقييمات العملاء.</p>'
+            . ($new ? '<p style="margin:8px 0 2px"><b>🆕 نزلوا امبارح:</b></p><ul style="margin:0">' . implode('', $new) . '</ul>' : '')
+            . ($old ? '<p style="margin:10px 0 2px;color:#b91c1c"><b>⏰ لسه مستنيين من قبل كده:</b></p><ul style="margin:0">' . implode('', $old) . '</ul>' : '')
+            . '<p style="margin-top:12px"><a href="' . (function_exists('admin_url') ? admin_url('dse_kpi/ratings') : '') . '">افتح تقييمات العملاء</a></p></div>';
+        return ['subject' => '⭐ ' . count($rows) . ' فيديو مستني رأي العميل', 'html' => $html, 'count' => count($rows)];
+    }
+
     /** ابدأ التقييمات من دلوقتي (الأدمن) — اللي نزل قبل كده بيختفي وتنبيهاته بتتقفل */
     public function restart_ratings()
     {

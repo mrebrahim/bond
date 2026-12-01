@@ -5,7 +5,7 @@ defined('BASEPATH') or exit('No direct script access allowed');
 /*
 Module Name: Digital Solution — KPI الموظفين
 Description: KPI أوتوماتيك لكل موظف من تاسكات Perfex (بالميعاد الأصلي والترحيل) وتقييم العملاء والـ CRM وبلاجين الاستوديو — مع سبب كل خصم وتقييم مدير بتعليق.
-Version: 1.1.2
+Version: 1.2.0
 Requires at least: 3.0.*
 Author: Digital Solution
 */
@@ -82,6 +82,16 @@ function dse_kpi_cron()
         log_message('error', 'dse_kpi daily: ' . $e->getMessage());
     }
     try {
+        // كل يوم شغل من 9 الصبح: إيميل + جرس لمارينا بالفيديوهات اللي نزلت امبارح (وقبل كده) ولسه رأي العميل ماتسجلش
+        $off = array_map('intval', array_filter(explode(',', (string) get_option('dse_kpi_weekend')), 'strlen'));
+        if (!in_array((int) date('w'), $off, true) && (int) date('G') >= 9 && get_option('dse_kpi_last_digest') !== date('Y-m-d')) {
+            update_option('dse_kpi_last_digest', date('Y-m-d'));
+            dse_kpi_send_digest(dse_kpi_model());
+        }
+    } catch (Exception $e) {
+        log_message('error', 'dse_kpi digest: ' . $e->getMessage());
+    }
+    try {
         // الأحد من 9 الصبح: كل موظف يوصله كارته · والمديرين لوحة الكل
         if ((int) date('w') === 0 && (int) date('G') >= 9 && get_option('dse_kpi_last_report') !== date('Y-m-d')) {
             update_option('dse_kpi_last_report', date('Y-m-d'));
@@ -89,6 +99,34 @@ function dse_kpi_cron()
         }
     } catch (Exception $e) {
         log_message('error', 'dse_kpi: ' . $e->getMessage());
+    }
+}
+
+/** إيميل الصبح لمارينا (ومين متحدد في "مين يتابع التقييمات") */
+function dse_kpi_send_digest($k)
+{
+    $d = $k->morning_digest();
+    if (!$d) {
+        return;
+    }
+    $CI = &get_instance();
+    $CI->load->model('emails_model');
+    $ids = array_filter(array_map('intval', preg_split('/[\s,;]+/', (string) (get_option('dse_kpi_rating_ask_ids') ?: get_option('dse_kpi_rating_followup_ids')))));
+    if (!$ids) {
+        $ids = [16];
+    }
+    $notified = [];
+    foreach ($CI->db->query('SELECT staffid, email FROM ' . db_prefix() . 'staff WHERE active = 1 AND staffid IN (' . implode(',', $ids) . ')')->result_array() as $s) {
+        if (method_exists($CI->emails_model, 'send_simple_email')) {
+            $CI->emails_model->send_simple_email($s['email'], $d['subject'], $d['html']);
+        }
+        if (function_exists('add_notification') && add_notification(['description' => 'dse_kpi_notification', 'touserid' => $s['staffid'], 'link' => 'dse_kpi/ratings',
+            'additional_data' => serialize([$d['count'] . ' فيديو مستني رأي العميل — اسألهم وسجّل'])])) {
+            $notified[] = $s['staffid'];
+        }
+    }
+    if ($notified && function_exists('pusher_trigger_notification')) {
+        pusher_trigger_notification($notified);
     }
 }
 

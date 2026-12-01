@@ -74,6 +74,7 @@ if (!function_exists('dse_kpi_schema')) {
             'dse_kpi_month_start_day' => '26',    // شهر المرتبات: من 26 لـ 25 (1 = الشهر العادي)
             'dse_kpi_managers'     => '1,2,3,16', // يشوفوا كل الموظفين ويسجّلوا تقييمات العملاء: إبراهيم · مينا · ميلاد · مارينا
             'dse_kpi_ratings_since' => '',        // تقييمات العملاء بتبدأ من التاريخ ده (الفيديوهات القديمة مش بتظهر)
+            'dse_kpi_rating_ask_ids' => '16',     // مين يوصله إيميل الصبح "اسأل العملاء" (مارينا)
             'dse_kpi_report_ids'   => '1',        // مين يوصله لوحة كل الموظفين كل أحد
             'dse_kpi_last_report'  => '',
         ];
@@ -97,7 +98,7 @@ if (!function_exists('dse_kpi_schema')) {
     function dse_kpi_ensure_schema($force = false)
     {
         $CI = &get_instance();
-        if (!$force && get_option('dse_kpi_schema_version') === '5') {
+        if (!$force && get_option('dse_kpi_schema_version') === '6') {
             return;
         }
         $driver = ($CI->db->dbdriver ?? 'mysqli') === 'sqlite' ? 'sqlite' : 'mysql';
@@ -124,6 +125,6 @@ if (!function_exists('dse_kpi_schema')) {
             update_option('dse_kpi_ratings_since', date('Y-m-d H:i:s'));
             dse_kpi_close_old_rating_alerts();
         }
-        update_option('dse_kpi_schema_version', '5');
+        update_option('dse_kpi_schema_version', '6');
     }
 }

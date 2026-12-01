@@ -1667,6 +1667,19 @@ test('تقييمات العملاء (مارينا): مادونا مش بتختا
     ok(dse_kpi_is_manager(16) && dse_kpi_is_manager(2) && !dse_kpi_is_manager(7) && !dse_kpi_is_manager(15));
 });
 
+test('إيميل الصبح لمارينا: الفيديوهات اللي نزلت امبارح (مش النهارده) ولسه رأي العميل ماتسجلش', function () use ($m, $db) {
+    $k = new Dse_kpi_model(); $k->db = $db; $k->studio = $m;
+    $k->fixed_time = strtotime('2028-03-19 20:00:00');
+    $d0 = $k->morning_digest(); // sami3 نزل النهارده 19/03 ← لسه مش في الإيميل
+    ok($d0 === null || strpos($d0['html'], 'sami3') === false, 'اللي نزل النهارده بيستنى لبكرة');
+    $k->fixed_time = strtotime('2028-03-20 09:30:00');
+    $d = $k->morning_digest();
+    ok($d && $d['count'] >= 1 && strpos($d['html'], 'نزلوا امبارح') !== false && strpos($d['html'], 'sami3') !== false && strpos($d['html'], 'د/سامي عبدالله') !== false, json_encode($d, JSON_UNESCAPED_UNICODE));
+    update_option('dse_kpi_ratings_since', '2028-03-20 00:00:00');
+    ok($k->morning_digest() === null, 'القديم مش في الإيميل');
+    update_option('dse_kpi_ratings_since', '');
+});
+
 test('التقييمات بتبدأ من تاريخ معيّن: القديم مش ظاهر ومش محسوب ومبيجيلوش تنبيه · "ابدأ من النهارده" بيقفل تنبيهاته', function () use ($m, $db) {
     $k = new Dse_kpi_model(); $k->db = $db; $k->studio = $m; $k->fixed_time = strtotime('2028-03-20 10:00:00');
     $before = count($k->pending_ratings());

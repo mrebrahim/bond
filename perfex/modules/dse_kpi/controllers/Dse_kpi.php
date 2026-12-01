@@ -75,7 +75,7 @@ class Dse_kpi extends AdminController
             try {
                 $this->k->save_roles((array) $this->input->post('role'));
                 $this->k->save_weights((array) $this->input->post('w'));
-                foreach (['dse_kpi_tiers', 'dse_kpi_weekend', 'dse_kpi_morning_hour', 'dse_kpi_report_ids', 'dse_kpi_month_start_day', 'dse_kpi_managers'] as $o) {
+                foreach (['dse_kpi_tiers', 'dse_kpi_weekend', 'dse_kpi_morning_hour', 'dse_kpi_report_ids', 'dse_kpi_month_start_day', 'dse_kpi_managers', 'dse_kpi_rating_ask_ids'] as $o) {
                     if ($this->input->post($o) !== null) {
                         update_option($o, trim((string) $this->input->post($o)));
                     }

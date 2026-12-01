@@ -26,6 +26,7 @@
         <div class="form-group"><label>خطة اليوم لازم تتكتب قبل الساعة</label><input type="number" min="8" max="18" name="dse_kpi_morning_hour" value="<?= $o('dse_kpi_morning_hour', '11'); ?>" class="form-control"></div>
         <div class="form-group"><label>أيام الإجازة (0 الأحد · 5 الجمعة · 6 السبت)</label><input name="dse_kpi_weekend" value="<?= $o('dse_kpi_weekend', '5,6'); ?>" class="form-control" dir="ltr"></div>
         <div class="form-group"><label>المديرين: يشوفوا كل الموظفين ويسجّلوا تقييمات العملاء (أرقام الموظفين)</label><input name="dse_kpi_managers" value="<?= $o('dse_kpi_managers', '1,2,3,16'); ?>" class="form-control" dir="ltr"></div>
+        <div class="form-group"><label>مين يوصله إيميل الصبح "اسأل العملاء عن الفيديوهات اللي نزلت امبارح" (أرقام الموظفين)</label><input name="dse_kpi_rating_ask_ids" value="<?= $o('dse_kpi_rating_ask_ids', '16'); ?>" class="form-control" dir="ltr"></div>
         <div class="form-group"><label>مين يوصله لوحة كل الموظفين كل أحد (وكل موظف بيوصله الكارت بتاعه)</label><input name="dse_kpi_report_ids" value="<?= $o('dse_kpi_report_ids', '1'); ?>" class="form-control" dir="ltr"></div>
         <div class="form-group"><label>الموظف يشوف الـ KPI بتاعه؟</label>
           <select name="dse_kpi_staff_view" class="form-control"><option value="1" <?= get_option('dse_kpi_staff_view') === '1' ? 'selected' : ''; ?>>أيوه — كل واحد يشوف كارته بس</option><option value="0" <?= get_option('dse_kpi_staff_view') !== '1' ? 'selected' : ''; ?>>لأ — للأدمن بس</option></select></div>
