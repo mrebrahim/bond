@@ -1042,7 +1042,7 @@ test('العملات: إيرادات بالجنيه والدولار واليو�
     $m->record_payment($pk, 1000);
     ok((int) q('SELECT i.currency FROM tblinvoices i JOIN tbldse_package_invoices pi ON pi.invoice_id = i.id WHERE pi.package_id = ?', [$pk])[0]['currency'] === 3, 'فاتورة الباقة بالجنيه');
     $db->query("UPDATE tbldse_packages SET status = 'cancelled' WHERE id = ?", [$pk]);
-    $m->fixed_time = null;
+    $m->fixed_time = strtotime('2026-11-02 10:00:00'); // رجوع لتاريخ الاختبارات الثابت (مش النهارده الحقيقي)
     update_option('dse_fx_rates', '');
 });
 
