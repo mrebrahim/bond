@@ -1667,6 +1667,25 @@ test('تقييمات العملاء (مارينا): مادونا مش بتختا
     ok(dse_kpi_is_manager(16) && dse_kpi_is_manager(2) && !dse_kpi_is_manager(7) && !dse_kpi_is_manager(15));
 });
 
+test('التقييمات بتبدأ من تاريخ معيّن: القديم مش ظاهر ومش محسوب ومبيجيلوش تنبيه · "ابدأ من النهارده" بيقفل تنبيهاته', function () use ($m, $db) {
+    $k = new Dse_kpi_model(); $k->db = $db; $k->studio = $m; $k->fixed_time = strtotime('2028-03-20 10:00:00');
+    $before = count($k->pending_ratings());
+    ok($before >= 1, 'فيه فيديو مستني');
+    update_option('dse_kpi_ratings_since', '2028-03-20 00:00:00');
+    ok($k->pending_ratings() === [], 'اللي نزل قبل البداية اتشال');
+    $old = q("SELECT id FROM tbldse_posts WHERE post_url = 'https://instagram.com/p/sami3'")[0]['id'];
+    throws(function () use ($k, $old) { $k->save_client_rating($old, 7, 8, ['shoot' => 5, 'edit' => 5, 'content' => 5], ''); }, 'قبل ما نبدأ');
+    $rt = $GLOBALS['kpi_rt']; $rt->fixed_time = strtotime('2028-03-25 10:00:00');
+    ok($rt->check_missing_ratings($m) === [], 'مفيش تنبيه "ماقيّمش" للقديم');
+    ok($k->compute(16, '2028-03')['metrics']['ratings_logged']['score'] === null, 'مش محسوب على مارينا');
+    $a = q("SELECT id FROM tbldse_alerts WHERE dedupe_key = ? AND handled_at IS NULL", ['rating_ask:' . $old]);
+    ok(count($a) === 1, 'تنبيه مارينا للقديم مفتوح لسه');
+    $k->fixed_time = strtotime('2028-03-21 09:00:00');
+    $k->restart_ratings();
+    ok(get_option('dse_kpi_ratings_since') === '2028-03-21 09:00:00' && q('SELECT handled_at FROM tbldse_alerts WHERE id = ?', [$a[0]['id']])[0]['handled_at'] !== null, 'اتقفل');
+    update_option('dse_kpi_ratings_since', '');
+});
+
 test('الأدوار والأوزان: الموظف اللي مشي مبيظهرش · الأوزان لازم 100% · قفل الشهر مبيتغيرش', function () use ($kt, $db) {
     $k = $GLOBALS['kpi_k'];
     ok(count($k->overview('2028-03')) === 6);

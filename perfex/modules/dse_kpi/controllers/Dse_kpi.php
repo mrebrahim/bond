@@ -102,6 +102,11 @@ class Dse_kpi extends AdminController
         if (!dse_kpi_is_manager()) {
             access_denied(DSE_KPI_MODULE_NAME);
         }
+        if ($this->input->post('restart') && is_admin()) {
+            $this->k->restart_ratings();
+            set_alert('success', 'التقييمات هتبدأ من دلوقتي — اللي نزل قبل كده اتشال');
+            redirect(admin_url('dse_kpi/ratings'));
+        }
         if ($this->input->post('post_id')) {
             $pid = (int) $this->input->post('post_id');
             try {
@@ -118,6 +123,7 @@ class Dse_kpi extends AdminController
             'pending' => $this->k->pending_ratings(),
             'recent'  => $this->k->recent_ratings(),
             'staff'   => $this->db->query('SELECT staffid, firstname, lastname FROM ' . db_prefix() . 'staff WHERE active = 1 ORDER BY firstname')->result_array(),
+            'since'   => $this->k->ratings_since(),
         ]);
     }
 

@@ -937,6 +937,7 @@ class Dse_kpi_model extends App_Model
             return $this->result(null, '');
         }
         $cut   = min($end . ' 23:59:59', date('Y-m-d H:i:s', $this->t() - 2 * 86400));
+        $start = max($start, $this->ratings_since()); // اللي نزل قبل بداية التقييمات مش محسوب
         $posts = $this->rows('SELECT p.id, p.clientid, p.published_at, (SELECT MIN(r.created_at) FROM ' . $this->tbl('dse_kpi_ratings') . ' r WHERE r.post_id = p.id) AS rated_at
             FROM ' . $this->tbl('dse_posts') . ' p WHERE p.published_at BETWEEN ? AND ? ORDER BY p.published_at', [$start, $cut]);
         if (!$posts) {
@@ -992,16 +993,23 @@ class Dse_kpi_model extends App_Model
         return null;
     }
 
-    /** الفيديوهات اللي نزلت آخر 30 يوم ولسه محدش سجّل رأي العميل فيها (الأقدم فوق) */
+    /** التقييمات بتبدأ من التاريخ ده (اللي نزل قبله مبيتسألش عنه) */
+    public function ratings_since()
+    {
+        return (string) $this->opt('dse_kpi_ratings_since', '');
+    }
+
+    /** الفيديوهات اللي نزلت آخر 30 يوم (ومن بداية التقييمات) ولسه محدش سجّل رأي العميل فيها (الأقدم فوق) */
     public function pending_ratings($days = 30)
     {
         $this->ensure_schema();
         if (!$this->has('dse_posts') || !$this->has('dse_kpi_ratings')) {
             return [];
         }
+        $from = max(date('Y-m-d', $this->t() - $days * 86400), $this->ratings_since());
         $rows = $this->rows('SELECT p.*, c.company FROM ' . $this->tbl('dse_posts') . ' p JOIN ' . $this->tbl('clients') . ' c ON c.userid = p.clientid
             WHERE p.published_at BETWEEN ? AND ? AND NOT EXISTS (SELECT 1 FROM ' . $this->tbl('dse_kpi_ratings') . ' r WHERE r.post_id = p.id) ORDER BY p.published_at, p.id',
-            [date('Y-m-d', $this->t() - $days * 86400), $this->now()]);
+            [$from, $this->now()]);
         foreach ($rows as &$r) {
             if (!(int) $r['shooter_id'] && $r['type'] !== 'design' && $this->has('dse_sessions')) {
                 $ls = $this->row('SELECT photographer_id FROM ' . $this->tbl('dse_sessions') . " WHERE clientid = ? AND status = 'done' AND photographer_id IS NOT NULL AND start_at <= ? ORDER BY start_at DESC LIMIT 1", [(int) $r['clientid'], $r['published_at']]);
@@ -1049,6 +1057,9 @@ class Dse_kpi_model extends App_Model
         if (!$p) {
             throw new Exception('الفيديو مش موجود');
         }
+        if ($this->ratings_since() !== '' && $p['published_at'] < $this->ratings_since()) {
+            throw new Exception('الفيديو ده نزل قبل ما نبدأ التقييمات');
+        }
         if ($this->row('SELECT id FROM ' . $this->tbl('dse_kpi_ratings') . " WHERE post_id = ? AND source = 'client' LIMIT 1", [(int) $post_id])) {
             throw new Exception('العميل قيّم الفيديو ده بنفسه من اللينك');
         }
@@ -1088,6 +1099,13 @@ class Dse_kpi_model extends App_Model
         }
         $this->cache = [];
         return count($clean);
+    }
+
+    /** ابدأ التقييمات من دلوقتي (الأدمن) — اللي نزل قبل كده بيختفي وتنبيهاته بتتقفل */
+    public function restart_ratings()
+    {
+        update_option('dse_kpi_ratings_since', $this->now());
+        dse_kpi_close_old_rating_alerts();
     }
 
     /** إيميل الأحد لكل موظف: كارت الـ KPI بتاعه بس */

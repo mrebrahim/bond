@@ -27,6 +27,10 @@ $stars = function ($name) {
     <p class="text-muted" style="margin:0">كل فيديو بينزل بيظهر هنا. اسأل العميل على الواتساب: <b>"رأيك في الفيديو اللي نزل من 5؟ التصوير · المونتاج · الفكرة"</b> وسجّل رده.
       التصوير بيتحسب للمصوّر · المونتاج للمونتير · السكربت لموظف المحتوى. الموظف بيشوف النجوم وكلام العميل في الـ KPI بتاعه — من غير ما يعرف مين سجّل. الصفحة دي للمديرين بس.</p>
     <p class="small text-muted" style="margin:6px 0 0">لو العميل قيّم بنفسه من اللينك اللي في الرسالة، الفيديو بيختفي من هنا لوحده.</p>
+    <?php if (!empty($since)) { ?>
+      <p class="small" style="margin:6px 0 0">📅 التقييمات بدأت من <b><?= date('d/m/Y', strtotime($since)); ?></b> — اللي نزل قبل كده مش ظاهر ومش محسوب.
+        <?php if (is_admin()) { ?><?= form_open(admin_url('dse_kpi/ratings'), ['class' => 'inline-block', 'onsubmit' => "return confirm('تبدأ التقييمات من النهارده؟ أي فيديو نزل قبل دلوقتي ومتقيّمش هيتشال من هنا.')"]); ?><input type="hidden" name="restart" value="1"><button class="btn btn-link btn-xs">ابدأ من النهارده</button><?= form_close(); ?><?php } ?></p>
+    <?php } ?>
   </div></div>
 
   <h5 class="bold">⏳ مستني رأي العميل (<?= count($pending); ?>)</h5>

@@ -161,8 +161,9 @@ class Dse_ratings_model extends App_Model
     {
         $this->ensure_schema();
         $new  = [];
+        $from = max(date('Y-m-d H:i:s', $this->t() - 14 * 86400), (string) get_option('dse_kpi_ratings_since')); // اللي نزل قبل بداية التقييمات مبيتسألش عنه
         $rows = $this->rows('SELECT p.id, p.clientid, p.type, p.published_at FROM ' . $this->tbl('dse_posts') . ' p WHERE p.rate_token IS NOT NULL AND p.published_at BETWEEN ? AND ?
-            AND NOT EXISTS (SELECT 1 FROM ' . $this->tbl('dse_kpi_ratings') . ' r WHERE r.post_id = p.id)', [date('Y-m-d H:i:s', $this->t() - 14 * 86400), date('Y-m-d H:i:s', $this->t() - 3 * 86400)]);
+            AND NOT EXISTS (SELECT 1 FROM ' . $this->tbl('dse_kpi_ratings') . ' r WHERE r.post_id = p.id)', [$from, date('Y-m-d H:i:s', $this->t() - 3 * 86400)]);
         foreach ($rows as $p) {
             $id = $studio->add_alert($p['clientid'], 'rating_missing', 'rating_missing:' . (int) $p['id'],
                 $this->company($p['clientid']) . ' ماقيّمش ' . (dse_post_types()[$p['type']]['label'] ?? 'البوست') . ' اللي نزل ' . dse_day($p['published_at']) . ' — كلّمه وسجّل رأيه في ⭐ تقييمات العملاء.');

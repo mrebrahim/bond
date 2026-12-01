@@ -73,16 +73,31 @@ if (!function_exists('dse_kpi_schema')) {
             'dse_kpi_morning_hour' => '11',       // الشغل من 9 ← خطة اليوم لازم تتكتب قبل 11
             'dse_kpi_month_start_day' => '26',    // شهر المرتبات: من 26 لـ 25 (1 = الشهر العادي)
             'dse_kpi_managers'     => '1,2,3,16', // يشوفوا كل الموظفين ويسجّلوا تقييمات العملاء: إبراهيم · مينا · ميلاد · مارينا
+            'dse_kpi_ratings_since' => '',        // تقييمات العملاء بتبدأ من التاريخ ده (الفيديوهات القديمة مش بتظهر)
             'dse_kpi_report_ids'   => '1',        // مين يوصله لوحة كل الموظفين كل أحد
             'dse_kpi_last_report'  => '',
         ];
+    }
+
+    /** تنبيهات "اسأل العميل / ماقيّمش" لفيديوهات نزلت قبل بداية التقييمات ← تتقفل */
+    function dse_kpi_close_old_rating_alerts()
+    {
+        $CI    = &get_instance();
+        $since = (string) get_option('dse_kpi_ratings_since');
+        if ($since === '' || !$CI->db->table_exists(db_prefix() . 'dse_alerts') || !$CI->db->table_exists(db_prefix() . 'dse_posts')) {
+            return;
+        }
+        foreach ($CI->db->query('SELECT id FROM ' . db_prefix() . 'dse_posts WHERE published_at < ?', [$since])->result_array() as $p) {
+            $CI->db->query('UPDATE ' . db_prefix() . "dse_alerts SET handled_at = ?, resolution = ? WHERE dedupe_key IN (?, ?) AND handled_at IS NULL",
+                [date('Y-m-d H:i:s'), 'قبل بداية التقييمات', 'rating_ask:' . (int) $p['id'], 'rating_missing:' . (int) $p['id']]);
+        }
     }
 
     /** بيعمل أي جدول ناقص ويضيف الإعدادات (لو Perfex ماشغّلش الـ migration) */
     function dse_kpi_ensure_schema($force = false)
     {
         $CI = &get_instance();
-        if (!$force && get_option('dse_kpi_schema_version') === '4') {
+        if (!$force && get_option('dse_kpi_schema_version') === '5') {
             return;
         }
         $driver = ($CI->db->dbdriver ?? 'mysqli') === 'sqlite' ? 'sqlite' : 'mysql';
@@ -105,6 +120,10 @@ if (!function_exists('dse_kpi_schema')) {
             }
             update_option('dse_kpi_defaults_v2', '1');
         }
-        update_option('dse_kpi_schema_version', '4');
+        if (trim((string) get_option('dse_kpi_ratings_since')) === '') { // 1.1.2: نبدأ التقييمات من دلوقتي — اللي نزل قبل كده مبيتسألش عنه
+            update_option('dse_kpi_ratings_since', date('Y-m-d H:i:s'));
+            dse_kpi_close_old_rating_alerts();
+        }
+        update_option('dse_kpi_schema_version', '5');
     }
 }
