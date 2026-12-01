@@ -2,7 +2,7 @@
 
 defined('BASEPATH') or exit('No direct script access allowed');
 
-/** 1.0.2: شهر المرتبات من 26 لـ 25 *
+/** 1.0.2: شهر المرتبات من 26 لـ 25 */
 class Migration_Version_102 extends App_module_migration
 {
     public function up()
