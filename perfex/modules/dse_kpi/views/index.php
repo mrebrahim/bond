@@ -16,7 +16,7 @@
         <a class="btn btn-default btn-sm" href="?month=<?= $prev; ?>">→ <?= $prev; ?></a>
         <a class="btn btn-default btn-sm" href="?month=<?= html_escape($current); ?>">الشهر ده</a>
         <a class="btn btn-default btn-sm" href="?month=<?= $next; ?>"><?= $next; ?> ←</a>
-        <a class="btn btn-default btn-sm" href="<?= admin_url('dse_kpi/settings'); ?>">⚙️ الأدوار والأوزان</a>
+        <a class="btn btn-default btn-sm" href="<?= admin_url('dse_kpi/ratings'); ?>">⭐ تقييمات العملاء</a> <?php if (is_admin()) { ?><a class="btn btn-default btn-sm" href="<?= admin_url('dse_kpi/settings'); ?>">⚙️ الأدوار والأوزان</a><?php } ?>
       </div>
     </div>
     <p class="text-muted" style="margin:8px 0 0">كل الأرقام بتتحسب من السيستم: تاسكات Perfex بميعادها الأصلي · تقييم العملاء · الـ CRM · الاستوديو. المؤشر اللي مالوش داتا مبيدخلش في الحساب. تقييم المدير بس هو اليدوي (بتعليق).</p>

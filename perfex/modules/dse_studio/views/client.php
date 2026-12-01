@@ -389,7 +389,7 @@ $inv_name = function ($i) { return function_exists('format_invoice_number') ? fo
                 <select name="type" class="form-control"><?php foreach (dse_types() as $t => $info) { if ($info['session']) { ?><option value="<?= $t; ?>"><?= $info['name']; ?> (<?= $info['unit']; ?>)</option><?php } } ?></select></div>
               <div class="col-xs-6 form-group"><label>العدد</label><input type="number" name="qty" min="0.5" step="0.5" class="form-control" required></div>
               <div class="col-xs-12 form-group"><label>المصور</label>
-                <select name="photographer_id" class="form-control"><option value="">—</option><?php foreach ($staff as $s) { ?><option value="<?= (int) $s['staffid']; ?>"><?= html_escape($s['firstname'] . ' ' . $s['lastname']); ?></option><?php } ?></select></div>
+                <select name="photographer_id" class="form-control" required><option value="">— مين هيصوّر؟ —</option><?php foreach ($staff as $s) { ?><option value="<?= (int) $s['staffid']; ?>"><?= html_escape($s['firstname'] . ' ' . $s['lastname']); ?></option><?php } ?></select></div>
               <div class="col-xs-12 form-group"><label>ملاحظات</label><input name="notes" class="form-control"></div>
             </div>
             <p class="text-muted small">المدة واللبسات بتتحسب لوحدها (حلقة البودكاست ساعتين بالكتير · فيديو اليوتيوب بعدد الساعات)، والعميل بتوصله رسالة "تم الحجز" في الجروب.</p>
@@ -572,8 +572,6 @@ $inv_name = function ($i) { return function_exists('format_invoice_number') ? fo
                 <div class="col-xs-4"><select name="type" class="form-control"><?php foreach (dse_post_types() as $t => $pt) { ?><option value="<?= $t; ?>"><?= $pt['label']; ?></option><?php } ?></select></div>
                 <div class="col-xs-8"><input name="post_url" class="form-control" dir="ltr" placeholder="https://instagram.com/p/..." required></div>
                 <div class="col-xs-12 mtop5"><label class="small">ميعاد النزول (فاضي = نزل دلوقتي)</label><input type="datetime-local" name="publish_at" class="form-control" min="<?= date('Y-m-d\TH:i'); ?>"></div>
-                <div class="col-xs-6 mtop5"><div class="form-group dse-crew-shooter_id"><label><span class="small">📷 مين صوّر (مش للتصميم)</span></label><select name="shooter_id" class="form-control" ><option value="">— اختار —</option><?php foreach (($staff ?? []) as $s) { ?><option value="<?= (int) $s['staffid']; ?>" <?= (int) ($crew['shooter_id'] ?? 0) === (int) $s['staffid'] ? 'selected' : ''; ?>><?= html_escape($s['firstname'] . ' ' . $s['lastname']); ?></option><?php } ?></select></div></div>
-                <div class="col-xs-6 mtop5"><div class="form-group dse-crew-editor_id"><label><span class="small">✂️ مين عمل المونتاج / التصميم</span></label><select name="editor_id" class="form-control" required><option value="">— اختار —</option><?php foreach (($staff ?? []) as $s) { ?><option value="<?= (int) $s['staffid']; ?>" <?= (int) ($crew['editor_id'] ?? 0) === (int) $s['staffid'] ? 'selected' : ''; ?>><?= html_escape($s['firstname'] . ' ' . $s['lastname']); ?></option><?php } ?></select></div></div>
               </div>
               <p class="text-muted small mtop5">العميل بتوصله رسالة فيها لينك البوست ولينك التقييم والرصيد الباقي. التصميم بيتخصم من الرصيد.</p>
               <button class="btn btn-primary btn-sm">سجّل إنه نزل</button>
@@ -581,36 +579,6 @@ $inv_name = function ($i) { return function_exists('format_invoice_number') ? fo
           <?php } ?>
           <?php foreach ($posts as $p) { ?>
             <div class="small"><?= !empty($p['scheduled']) && strtotime($p['published_at']) > time() ? '🗓 ' : ''; ?><?= ['design' => '🎨', 'youtube' => '📺', 'podcast' => '🎙'][$p['type']] ?? '🎬'; ?> <a href="<?= html_escape($p['post_url']); ?>" target="_blank" dir="ltr"><?= html_escape(mb_substr($p['post_url'], 0, 50)); ?></a> <span class="text-muted"><?= dse_day($p['published_at']); ?></span></div>
-          <?php } ?>
-        </div></div>
-
-        <!-- ===== تقييمات العميل (KPI) ===== -->
-        <div class="panel_s" id="ratings"><div class="panel-body">
-          <h5 class="bold">⭐ تقييمات العميل <span class="text-muted small">(آخر 45 يوم — بتتسجل على المصوّر والمونتير والمحتوى)</span></h5>
-          <?php $rt_rows = $ratings ?? []; if (!$rt_rows) { ?><p class="text-muted small">مفيش بوستات نزلت آخر 45 يوم</p><?php } ?>
-          <?php foreach ($rt_rows as $rp) { $asp = dse_rating_aspects($rp['type']); ?>
-            <div style="border-bottom:1px solid #f1f1f1;padding:6px 0" class="small">
-              <?= ['design' => '🎨', 'youtube' => '📺', 'podcast' => '🎙'][$rp['type']] ?? '🎬'; ?> <a href="<?= html_escape($rp['post_url']); ?>" target="_blank"><?= dse_day($rp['published_at']); ?></a>
-              <?php if ($rp['ratings']) { foreach ($asp as $ak => $al) { $rr = $rp['ratings'][$ak] ?? null; ?>
-                <span style="margin-inline-start:8px"><?= html_escape($al); ?>: <b><?= $rr ? str_repeat('★', (int) $rr['score']) . '<span style="color:#cbd5e1">' . str_repeat('★', 5 - (int) $rr['score']) . '</span>' : '—'; ?></b></span>
-              <?php } $first = reset($rp['ratings']); ?>
-                <span class="text-muted"><?= $first['source'] === 'call' ? '· 📞 من مكالمة' : '· من العميل'; ?></span>
-                <?php if (!empty($first['note'])) { ?><div class="text-muted">💬 <?= html_escape($first['note']); ?></div><?php } ?>
-              <?php } else { ?>
-                <span class="label label-warning">لسه ماقيّمش</span>
-                <?php if ($rp['rate_token']) { ?><a href="<?= site_url('dse_studio/rate/p/' . $rp['rate_token']); ?>" target="_blank" class="text-muted">لينك التقييم</a><?php } ?>
-                <details style="display:inline-block"><summary style="cursor:pointer;display:inline">📞 سجّل تقييمه من مكالمة</summary>
-                  <?= form_open(admin_url('dse_studio/rate_call/' . (int) $rp['id']), ['class' => 'form-inline mtop5']); ?>
-                    <?php foreach ($asp as $ak => $al) { ?>
-                      <label class="small"><?= html_escape($al); ?></label>
-                      <select name="score[<?= $ak; ?>]" class="form-control input-sm" required><option value="">—</option><?php for ($i = 5; $i >= 1; $i--) { ?><option value="<?= $i; ?>"><?= $i; ?> ★</option><?php } ?></select>
-                    <?php } ?>
-                    <input name="note" class="form-control input-sm" placeholder="قال إيه؟">
-                    <button class="btn btn-primary btn-xs">احفظ</button>
-                  <?= form_close(); ?>
-                </details>
-              <?php } ?>
-            </div>
           <?php } ?>
         </div></div>
       </div>

@@ -111,7 +111,7 @@ $m->fixed_time = strtotime('2026-11-02 10:00:00'); // الاتنين
 
 $passed = 0; $failed = 0;
 function test($name, $fn) { global $passed, $failed; try { $fn(); $passed++; echo "  ✔ $name\n"; } catch (Throwable $e) { $failed++; echo "  ✘ $name\n      " . $e->getMessage() . ' @' . $e->getLine() . "\n"; } }
-function ok($c, $msg = 'assertion failed') { if (!$c) { throw new Exception($msg); } }
+function ok($c, $msg = 'assertion failed') { if (!$c) { $bt = debug_backtrace(); throw new Exception($msg . ' (سطر ' . ($bt[0]['line'] ?? '?') . ')'); } }
 function throws($fn, $includes) { try { $fn(); } catch (Exception $e) { if (strpos($e->getMessage(), $includes) === false) { throw new Exception('error غلط: ' . $e->getMessage()); } return; } throw new Exception('كان المفروض يرمي error: ' . $includes); }
 function q($sql, $b = []) { global $db; return $db->query($sql, $b)->result_array(); }
 
@@ -310,7 +310,8 @@ test('دافع 50%: الباقة بتتفعل، ولما الشغل يوصل 50%
     ok(count(q("SELECT id FROM tbldse_alerts WHERE alert_key = 'payment_due'")) === 0, '25% لسه');
     $m->publish_post($client2, 'design', 'https://instagram.com/p/d2');
     $a = q("SELECT * FROM tbldse_alerts WHERE alert_key = 'payment_due'");
-    ok(count($a) === 1 && $a[0]['priority'] === 'urgent' && count($m->new_alerts) === 1, json_encode($a, JSON_UNESCAPED_UNICODE));
+    $pay_new = array_filter($m->new_alerts, function ($id) { return q('SELECT alert_key FROM tbldse_alerts WHERE id = ?', [$id])[0]['alert_key'] === 'payment_due'; });
+    ok(count($a) === 1 && $a[0]['priority'] === 'urgent' && count($pay_new) === 1, json_encode($a, JSON_UNESCAPED_UNICODE));
     ok(strpos($a[0]['message'], 'دافع 50%') !== false && strpos($a[0]['message'], '2 من 4 تصميم') !== false && strpos($a[0]['message'], '5,000 ج.م من 10,000 ج.م') !== false, $a[0]['message']);
     $m->publish_post($client2, 'reel', 'https://instagram.com/p/r1');
     $m->publish_post($client2, 'reel', 'https://instagram.com/p/r2');
@@ -1546,7 +1547,8 @@ test('تقييم العميل: لينك في رسالة "البوست نزل" ·
     $r7 = $k->compute(7, '2028-03')['metrics']['client_rating']; // تصوير 5 · 4
     $r8 = $k->compute(8, '2028-03')['metrics']['client_rating']; // مونتاج 4 · 2
     ok($r7['score'] == 90 && $r8['score'] == 60, json_encode([$r7, $r8], JSON_UNESCAPED_UNICODE));
-    ok(strpos(implode(' ', $r8['items']), 'قال المونتاج بطيء') !== false && strpos(implode(' ', $r8['items']), 'من مكالمة') !== false);
+    // الموظف بيشوف النجوم وكلام العميل — من غير مين سجّل (مفيش "من مكالمة")
+    ok(strpos(implode(' ', $r8['items']), '★★☆☆☆ المونتاج — عيادة KPI') === 0 && strpos(implode(' ', $r8['items']), 'قال المونتاج بطيء') !== false && strpos(implode(' ', $r8['items']), 'مكالمة') === false, json_encode($r8['items'], JSON_UNESCAPED_UNICODE));
     ok(count($rt->client_ratings($c)) === 2);
     $GLOBALS['kpi_k'] = $k;
 });
@@ -1613,6 +1615,56 @@ test('المحتوى والمتابعة: نزل في مواعيده · السك�
     ok($a['finance_entry']['score'] == 50 && strpos($a['finance_entry']['items'][0], 'إيجار') === 0, json_encode($a['finance_entry'], JSON_UNESCAPED_UNICODE));
     ok($a['rating_all']['score'] !== null);
     $GLOBALS['kpi_k'] = $k;
+});
+
+test('تقييمات العملاء (مارينا): مادونا مش بتختار حد · تنبيه لمارينا · المصوّر من الحجز والمونتير مقترح من التاسكات · السكربت لمادونا · رأي العميل بيقفل التنبيه', function () use ($kt, $m, $db, $task) {
+    $kt('2028-03-15 10:00:00');
+    $db->insert('tblclients', ['company' => 'د/سامي عبدالله']); $c = $db->insert_id();
+    $m->create_package($c, 'شهري', 6000, '2028-03-10', 30, ['reel' => 8]);
+    $db->insert('tbldse_sessions', ['clientid' => $c, 'package_id' => 0, 'studio_id' => 1, 'photographer_id' => 7, 'type' => 'reel', 'qty' => 3, 'start_at' => '2028-03-12 10:00:00', 'end_at' => '2028-03-12 11:00:00', 'status' => 'done', 'actual_qty' => 3, 'created_at' => '2028-03-11 10:00:00']);
+    $task(8, 'مونتاج 3 ريلز سامي', '2028-03-13 09:00:00', '2028-03-14', '2028-03-14 15:00:00');
+    $m->new_alerts = [];
+    $pid = $m->publish_post($c, 'reel', 'https://instagram.com/p/sami1'); // من غير مين صوّر ومين منتج
+    $post = q('SELECT * FROM tbldse_posts WHERE id = ?', [$pid])[0];
+    ok((int) $post['shooter_id'] === 7 && $post['editor_id'] === null, 'المصوّر من آخر جلسة');
+    $ask = q("SELECT * FROM tbldse_alerts WHERE dedupe_key = ?", ['rating_ask:' . $pid]);
+    ok(count($ask) === 1 && in_array((int) $ask[0]['id'], $m->new_alerts, true) && strpos($ask[0]['message'], 'اسأل العميل رأيه') !== false, json_encode($ask, JSON_UNESCAPED_UNICODE));
+    ok(!array_filter($m->alerts(false, 500), function ($a) { return in_array($a['alert_key'], ['rating_ask', 'rating_missing'], true); }), 'مش ظاهرة في تنبيهات الاستوديو (الموظفين)');
+    $k = new Dse_kpi_model(); $k->db = $db; $k->studio = $m; $k->fixed_time = strtotime('2028-03-16 12:00:00');
+    $pend = array_values(array_filter($k->pending_ratings(), function ($p) use ($pid) { return (int) $p['id'] === $pid; }));
+    ok(count($pend) === 1 && (int) $pend[0]['shooter_id'] === 7 && $pend[0]['editor_suggest'] === 8 && $pend[0]['days'] === 1, json_encode($pend, JSON_UNESCAPED_UNICODE));
+    throws(function () use ($k, $pid) { $k->save_client_rating($pid, 7, 8, ['shoot' => 5, 'edit' => 3, 'content' => 5], ''); }, 'اكتب العميل قال إيه');
+    throws(function () use ($k, $pid) { $k->save_client_rating($pid, 7, 0, ['shoot' => 5, 'edit' => 5, 'content' => 5], ''); }, 'اختار مين منتج');
+    $GLOBALS['STAFF'] = 16;
+    $k->save_client_rating($pid, 7, 8, ['shoot' => 5, 'edit' => 3, 'content' => 4], 'المونتاج محتاج قطع أسرع');
+    $GLOBALS['STAFF'] = 1;
+    $rs = []; foreach (q('SELECT * FROM tbldse_kpi_ratings WHERE post_id = ?', [$pid]) as $r) { $rs[$r['aspect']] = $r; }
+    ok((int) $rs['shoot']['staff_id'] === 7 && (int) $rs['edit']['staff_id'] === 8 && (int) $rs['content']['staff_id'] === 15 && (int) $rs['edit']['created_by'] === 16, 'التصوير لأندرو · المونتاج لأندرو أيمن · السكربت لمادونا');
+    ok((int) q('SELECT editor_id FROM tbldse_posts WHERE id = ?', [$pid])[0]['editor_id'] === 8);
+    $closed = q('SELECT handled_at, handled_by FROM tbldse_alerts WHERE dedupe_key = ?', ['rating_ask:' . $pid])[0];
+    ok($closed['handled_at'] !== null && (int) $closed['handled_by'] === 16, 'تنبيه مارينا اتقفل');
+    ok(!array_filter($k->pending_ratings(), function ($p) use ($pid) { return (int) $p['id'] === $pid; }), 'اختفى من المستني');
+    $rec = $k->recent_ratings();
+    ok($rec[0]['post_id'] === $pid && $rec[0]['aspects']['edit']['score'] === 3 && $rec[0]['by'] === 'مارينا', json_encode($rec[0], JSON_UNESCAPED_UNICODE));
+    // العميل قيّم بنفسه ← مارينا متقدرش تغيّر
+    $pid2 = $m->publish_post($c, 'reel', 'https://instagram.com/p/sami2');
+    $GLOBALS['kpi_rt']->save_rating($pid2, ['shoot' => 5, 'edit' => 5, 'content' => 5]);
+    ok((int) q("SELECT staff_id FROM tbldse_kpi_ratings WHERE post_id = ? AND aspect = 'content'", [$pid2])[0]['staff_id'] === 15, 'تقييم العميل من اللينك: السكربت لمادونا');
+    throws(function () use ($k, $pid2) { $k->save_client_rating($pid2, 7, 8, ['shoot' => 1, 'edit' => 1, 'content' => 1], 'تجربة'); }, 'العميل قيّم');
+    // متسجل في ميعاده (خلال يومين) — مؤشر مارينا
+    $k->fixed_time = strtotime('2028-03-20 10:00:00');
+    $rl = $k->compute(16, '2028-03')['metrics']['ratings_logged'];
+    ok($rl['score'] !== null && strpos($rl['value'], 'فيديو') !== false, json_encode($rl, JSON_UNESCAPED_UNICODE));
+    // صفحة التقييمات + كارت الأحد
+    $m->fixed_time = strtotime('2028-03-19 18:00:00');
+    $m->publish_post($c, 'reel', 'https://instagram.com/p/sami3');
+    $h = renderk('ratings', ['pending' => $k->pending_ratings(), 'recent' => $k->recent_ratings(), 'staff' => q('SELECT staffid, firstname, lastname FROM tblstaff')]);
+    ok(strpos($h, 'مستني رأي العميل') !== false && strpos($h, 'name="score[shoot]"') !== false && strpos($h, 'المونتاج محتاج قطع أسرع') !== false, 'صفحة التقييمات');
+    file_put_contents(sys_get_temp_dir() . '/dse_kpi_ratings.html', $h);
+    $card = $k->staff_card_html(8, '2028-03');
+    ok(strpos($card, 'الـ KPI بتاعك يا أندرو أيمن') !== false && strpos($card, 'تقييم العميل') !== false && strpos($card, 'المونتاج محتاج قطع أسرع') !== false, 'إيميل الأحد');
+    // المديرين
+    ok(dse_kpi_is_manager(16) && dse_kpi_is_manager(2) && !dse_kpi_is_manager(7) && !dse_kpi_is_manager(15));
 });
 
 test('الأدوار والأوزان: الموظف اللي مشي مبيظهرش · الأوزان لازم 100% · قفل الشهر مبيتغيرش', function () use ($kt, $db) {

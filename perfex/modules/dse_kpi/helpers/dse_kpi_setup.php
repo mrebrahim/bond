@@ -72,7 +72,8 @@ if (!function_exists('dse_kpi_schema')) {
             'dse_kpi_weekend'      => '5,6',      // أيام الإجازة: الجمعة والسبت (0 الأحد … 5 الجمعة 6 السبت)
             'dse_kpi_morning_hour' => '11',       // الشغل من 9 ← خطة اليوم لازم تتكتب قبل 11
             'dse_kpi_month_start_day' => '26',    // شهر المرتبات: من 26 لـ 25 (1 = الشهر العادي)
-            'dse_kpi_report_ids'   => '1',        // مين يوصله التقرير الأسبوعي
+            'dse_kpi_managers'     => '1,2,3,16', // يشوفوا كل الموظفين ويسجّلوا تقييمات العملاء: إبراهيم · مينا · ميلاد · مارينا
+            'dse_kpi_report_ids'   => '1',        // مين يوصله لوحة كل الموظفين كل أحد
             'dse_kpi_last_report'  => '',
         ];
     }
@@ -81,7 +82,7 @@ if (!function_exists('dse_kpi_schema')) {
     function dse_kpi_ensure_schema($force = false)
     {
         $CI = &get_instance();
-        if (!$force && get_option('dse_kpi_schema_version') === '3') {
+        if (!$force && get_option('dse_kpi_schema_version') === '4') {
             return;
         }
         $driver = ($CI->db->dbdriver ?? 'mysqli') === 'sqlite' ? 'sqlite' : 'mysql';
@@ -104,6 +105,6 @@ if (!function_exists('dse_kpi_schema')) {
             }
             update_option('dse_kpi_defaults_v2', '1');
         }
-        update_option('dse_kpi_schema_version', '3');
+        update_option('dse_kpi_schema_version', '4');
     }
 }

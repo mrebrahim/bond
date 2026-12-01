@@ -17,7 +17,7 @@
       <div>
         <a class="btn btn-default btn-sm" href="<?= $self; ?>?month=<?= $prev; ?>">→ <?= $prev; ?></a>
         <a class="btn btn-default btn-sm" href="<?= $self; ?>?month=<?= $next; ?>"><?= $next; ?> ←</a>
-        <?php if (is_admin()) { ?><a class="btn btn-default btn-sm" href="<?= admin_url('dse_kpi?month=' . $month); ?>">كل الموظفين</a><?php } ?>
+        <?php if (dse_kpi_is_manager()) { ?><a class="btn btn-default btn-sm" href="<?= admin_url('dse_kpi?month=' . $month); ?>">كل الموظفين</a><?php } ?>
       </div>
     </div>
     <?php if ($history) { ?>

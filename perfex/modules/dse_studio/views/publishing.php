@@ -25,11 +25,6 @@
                 <?php foreach (dse_post_types() as $t => $pt) { ?><option value="<?= $t; ?>"><?= $pt['label']; ?><?= $t === 'design' ? ' (بيتخصم من الرصيد)' : ''; ?></option><?php } ?>
               </select>
             </div>
-            <div class="row">
-              <div class="col-xs-6"><div class="form-group dse-crew-shooter_id"><label>📷 مين صوّر</label><select name="shooter_id" class="form-control" ><option value="">— اختار —</option><?php foreach (($staff ?? []) as $s) { ?><option value="<?= (int) $s['staffid']; ?>" <?= (int) ($crew[$selected]['shooter_id'] ?? 0) === (int) $s['staffid'] ? 'selected' : ''; ?>><?= html_escape($s['firstname'] . ' ' . $s['lastname']); ?></option><?php } ?></select></div></div>
-              <div class="col-xs-6"><div class="form-group dse-crew-editor_id"><label>✂️ مين عمل المونتاج / التصميم</label><select name="editor_id" class="form-control" required><option value="">— اختار —</option><?php foreach (($staff ?? []) as $s) { ?><option value="<?= (int) $s['staffid']; ?>" <?= (int) ($crew[$selected]['editor_id'] ?? 0) === (int) $s['staffid'] ? 'selected' : ''; ?>><?= html_escape($s['firstname'] . ' ' . $s['lastname']); ?></option><?php } ?></select></div></div>
-            </div>
-            <p class="small text-muted" style="margin-top:-8px">تقييم العميل للبوست ده بيتحسب في الـ KPI بتاعهم.</p>
             <div class="form-group">
               <label>لينك البوست</label>
               <input name="post_url" class="form-control" dir="ltr" placeholder="https://www.instagram.com/p/..." required>
@@ -90,16 +85,4 @@
   </div>
 </div>
 <?php init_tail(); ?>
-<script>
-// العميل اتغيّر ← المصوّر = مصوّر آخر جلسة · المونتير = آخر مونتير اشتغل له · التصميم مالوش مصوّر
-(function () {
-  var crew = <?= json_encode($crew ?? new stdClass()); ?>, f = document.querySelector('select[name=clientid]');
-  var sh = document.querySelector('select[name=shooter_id]'), ed = document.querySelector('select[name=editor_id]'), ty = document.querySelector('select[name=type]');
-  if (!f || !sh || !ed) { return; }
-  var apply = function () { var c = crew[f.value] || {}; if (c.shooter_id) { sh.value = c.shooter_id; } if (c.editor_id) { ed.value = c.editor_id; } };
-  var t = function () { var d = ty && ty.value === 'design'; document.querySelector('.dse-crew-shooter_id').style.display = d ? 'none' : ''; if (d) { sh.value = ''; } };
-  (window.jQuery ? jQuery(f).on('change', apply) : f.addEventListener('change', apply));
-  if (ty) { ty.addEventListener('change', t); t(); }
-})();
-</script>
 </body></html>

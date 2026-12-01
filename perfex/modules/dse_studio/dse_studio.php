@@ -5,7 +5,7 @@ defined('BASEPATH') or exit('No direct script access allowed');
 /*
 Module Name: Digital Solution — الاستوديو والباقات
 Description: رصيد الباقات، حجز الاستوديو، السكربتات والنشر، جروبات واتساب العملاء (Evolution API)، وتنبيه العميل اللي مابيصوّرش.
-Version: 2.0.1
+Version: 2.0.2
 Requires at least: 3.0.*
 Author: Digital Solution
 */
@@ -156,6 +156,7 @@ function dse_studio_notify_staff(array $alert_ids)
         'wa_down'         => 'واتساب السيستم وقف — الرسايل مش بتتبعت',
         'wa_up'           => 'واتساب السيستم رجع يشتغل',
         'rating_missing'  => 'عميل ماقيّمش الشغل — كلّمه',
+        'rating_ask'      => 'فيديو نزل — اسأل العميل رأيه',
     ];
 
     foreach (array_unique($alert_ids) as $aid) {
@@ -163,7 +164,7 @@ function dse_studio_notify_staff(array $alert_ids)
         if (!$a) {
             continue;
         }
-        $opt   = $a['alert_key'] === 'rating_missing' ? 'dse_kpi_rating_followup_ids' : (in_array($a['alert_key'], ['wa_down', 'wa_up'], true) ? 'dse_wa_alert_staff_ids'
+        $opt   = in_array($a['alert_key'], ['rating_missing', 'rating_ask'], true) ? 'dse_kpi_rating_followup_ids' : (in_array($a['alert_key'], ['wa_down', 'wa_up'], true) ? 'dse_wa_alert_staff_ids'
             : (in_array($a['alert_key'], ['payment_due', 'installment_due'], true) ? 'dse_payment_notify_staff_ids'
             : (in_array($a['alert_key'], ['client_inactive', 'no_content', 'package_ending', 'renewal_due'], true) ? 'dse_content_notify_staff_ids' : 'dse_notify_staff_ids')));
         $ids   = array_filter(array_map('intval', preg_split('/[\s,;]+/', (string) get_option($opt))));
@@ -174,6 +175,9 @@ function dse_studio_notify_staff(array $alert_ids)
         }
         $subject = ($a['priority'] === 'urgent' ? '⚠️ ' : '') . ($subjects[$a['alert_key']] ?? 'تنبيه من الاستوديو');
         $link    = $a['clientid'] ? 'dse_studio/client/' . $a['clientid'] : 'dse_studio/alerts';
+        if (in_array($a['alert_key'], ['rating_missing', 'rating_ask'], true) && defined('DSE_KPI_MODULE_NAME')) {
+            $link = 'dse_kpi/ratings'; // صفحة تقييمات العملاء (للمديرين ومارينا بس)
+        }
 
         $notified = [];
         foreach ($staff as $s) {

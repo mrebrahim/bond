@@ -5,7 +5,7 @@ defined('BASEPATH') or exit('No direct script access allowed');
 /*
 Module Name: Digital Solution — KPI الموظفين
 Description: KPI أوتوماتيك لكل موظف من تاسكات Perfex (بالميعاد الأصلي والترحيل) وتقييم العملاء والـ CRM وبلاجين الاستوديو — مع سبب كل خصم وتقييم مدير بتعليق.
-Version: 1.0.2
+Version: 1.1.0
 Requires at least: 3.0.*
 Author: Digital Solution
 */
@@ -29,13 +29,22 @@ function dse_kpi_activation_hook()
 function dse_kpi_admin_init()
 {
     $CI = &get_instance();
-    if (is_admin()) {
+    if (dse_kpi_is_manager()) { // إبراهيم · مينا · ميلاد · مارينا (من الإعدادات)
         $CI->app_menu->add_sidebar_menu_item('dse-kpi', [
             'name' => '📊 ' . _l('dse_kpi'), 'href' => admin_url('dse_kpi'), 'position' => 7, 'icon' => 'fa fa-line-chart',
         ]);
+        $CI->app_menu->add_sidebar_children_item('dse-kpi', ['slug' => 'dse-kpi-board', 'name' => 'كل الموظفين', 'href' => admin_url('dse_kpi'), 'position' => 1]);
+        $CI->app_menu->add_sidebar_children_item('dse-kpi', ['slug' => 'dse-kpi-ratings', 'name' => '⭐ تقييمات العملاء', 'href' => admin_url('dse_kpi/ratings'), 'position' => 2]);
+        $roles = json_decode((string) get_option('dse_kpi_roles'), true) ?: [];
+        if (isset($roles[(string) get_staff_user_id()])) {
+            $CI->app_menu->add_sidebar_children_item('dse-kpi', ['slug' => 'dse-kpi-mine', 'name' => _l('dse_kpi_menu_mine'), 'href' => admin_url('dse_kpi/staff/' . get_staff_user_id()), 'position' => 3]);
+        }
+        if (is_admin()) {
+            $CI->app_menu->add_sidebar_children_item('dse-kpi', ['slug' => 'dse-kpi-settings', 'name' => '⚙️ الأدوار والأوزان', 'href' => admin_url('dse_kpi/settings'), 'position' => 4]);
+        }
         return;
     }
-    // الـ KPI بتاعي — لكل موظف ليه دور (لو الإعداد مفتوح)
+    // باقي الموظفين: الـ KPI بتاعي بس (لو الإعداد مفتوح)
     if (get_option('dse_kpi_staff_view') === '1') {
         $roles = json_decode((string) get_option('dse_kpi_roles'), true) ?: [];
         if (isset($roles[(string) get_staff_user_id()])) {
@@ -65,14 +74,18 @@ function dse_kpi_cron()
     try {
         $k = dse_kpi_model();
         $k->track_tasks();
-        if (get_option('dse_kpi_last_daily') === date('Y-m-d')) {
-            return;
+        if (get_option('dse_kpi_last_daily') !== date('Y-m-d')) {
+            update_option('dse_kpi_last_daily', date('Y-m-d'));
+            $k->snapshot_month(date('Y-m', strtotime($k->period_of() . '-01 -1 month'))); // الشهر اللي خلص يوم 25
         }
-        update_option('dse_kpi_last_daily', date('Y-m-d'));
-        $k->snapshot_month(date('Y-m', strtotime($k->period_of() . '-01 -1 month'))); // الشهر اللي خلص يوم 25
-        if ((int) date('w') === 0 && get_option('dse_kpi_last_report') !== date('Y-m-d')) {
+    } catch (Exception $e) {
+        log_message('error', 'dse_kpi daily: ' . $e->getMessage());
+    }
+    try {
+        // الأحد من 9 الصبح: كل موظف يوصله كارته · والمديرين لوحة الكل
+        if ((int) date('w') === 0 && (int) date('G') >= 9 && get_option('dse_kpi_last_report') !== date('Y-m-d')) {
             update_option('dse_kpi_last_report', date('Y-m-d'));
-            dse_kpi_send_report($k);
+            dse_kpi_send_report(dse_kpi_model());
         }
     } catch (Exception $e) {
         log_message('error', 'dse_kpi: ' . $e->getMessage());
@@ -83,12 +96,22 @@ function dse_kpi_send_report($k)
 {
     $CI = &get_instance();
     $CI->load->model('emails_model');
+    if (!method_exists($CI->emails_model, 'send_simple_email')) {
+        return;
+    }
+    $month = $k->period_of();
+    // كل موظف ليه دور: الكارت بتاعه بس
+    foreach ($k->staff_roles() as $sid => $role) {
+        $s = $CI->db->query('SELECT email FROM ' . db_prefix() . 'staff WHERE staffid = ? AND active = 1', [$sid])->row_array();
+        if ($s && $s['email']) {
+            $CI->emails_model->send_simple_email($s['email'], '📊 الـ KPI بتاعك — الأسبوع ده', $k->staff_card_html($sid, $month));
+        }
+    }
+    // المديرين: لوحة كل الموظفين
     $ids   = array_filter(array_map('intval', preg_split('/[\s,;]+/', (string) get_option('dse_kpi_report_ids'))));
     $where = $ids ? 'staffid IN (' . implode(',', $ids) . ')' : 'admin = 1';
-    $html  = $k->weekly_report_html($k->period_of());
+    $html  = $k->weekly_report_html($month);
     foreach ($CI->db->query('SELECT email FROM ' . db_prefix() . 'staff WHERE active = 1 AND ' . $where)->result_array() as $s) {
-        if (method_exists($CI->emails_model, 'send_simple_email')) {
-            $CI->emails_model->send_simple_email($s['email'], '📊 KPI الموظفين — الأسبوع ده', $html);
-        }
+        $CI->emails_model->send_simple_email($s['email'], '📊 KPI كل الموظفين — الأسبوع ده', $html);
     }
 }

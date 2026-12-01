@@ -121,7 +121,14 @@ class Dse_ratings_model extends App_Model
             }
             $this->db->query('DELETE FROM ' . $this->tbl('dse_kpi_ratings') . ' WHERE post_id = ?', [(int) $post_id]);
         }
-        $staff = ['shoot' => $p['shooter_id'], 'edit' => $p['editor_id'], 'content' => $p['published_by']];
+        $content = $p['published_by']; // السكربت ← موظف المحتوى (دور "content" في بلاجين الـ KPI) لو متحدد
+        foreach ((json_decode((string) get_option('dse_kpi_roles'), true) ?: []) as $sid => $role) {
+            if ($role === 'content') {
+                $content = (int) $sid;
+                break;
+            }
+        }
+        $staff = ['shoot' => $p['shooter_id'], 'edit' => $p['editor_id'], 'content' => $content];
         foreach ($clean as $k => $v) {
             $this->db->insert($this->tbl('dse_kpi_ratings'), [
                 'post_id' => (int) $p['id'], 'clientid' => (int) $p['clientid'], 'staff_id' => $staff[$k] ? (int) $staff[$k] : null, 'aspect' => $k, 'score' => $v,
@@ -130,7 +137,7 @@ class Dse_ratings_model extends App_Model
             ]);
         }
         // التنبيه "العميل ماقيّمش" يتقفل
-        $this->db->query('UPDATE ' . $this->tbl('dse_alerts') . " SET handled_at = ?, resolution = ? WHERE dedupe_key = ? AND handled_at IS NULL", [$this->now(), 'اتقيّم', 'rating_missing:' . (int) $p['id']]);
+        $this->db->query('UPDATE ' . $this->tbl('dse_alerts') . " SET handled_at = ?, resolution = ? WHERE dedupe_key IN (?, ?) AND handled_at IS NULL", [$this->now(), 'اتقيّم', 'rating_missing:' . (int) $p['id'], 'rating_ask:' . (int) $p['id']]);
         return count($clean);
     }
 
@@ -158,7 +165,7 @@ class Dse_ratings_model extends App_Model
             AND NOT EXISTS (SELECT 1 FROM ' . $this->tbl('dse_kpi_ratings') . ' r WHERE r.post_id = p.id)', [date('Y-m-d H:i:s', $this->t() - 14 * 86400), date('Y-m-d H:i:s', $this->t() - 3 * 86400)]);
         foreach ($rows as $p) {
             $id = $studio->add_alert($p['clientid'], 'rating_missing', 'rating_missing:' . (int) $p['id'],
-                $this->company($p['clientid']) . ' ماقيّمش ' . (dse_post_types()[$p['type']]['label'] ?? 'البوست') . ' اللي نزل ' . dse_day($p['published_at']) . ' — كلّمه وسجّل تقييمه من صفحة العميل (⭐ تقييمات العميل).');
+                $this->company($p['clientid']) . ' ماقيّمش ' . (dse_post_types()[$p['type']]['label'] ?? 'البوست') . ' اللي نزل ' . dse_day($p['published_at']) . ' — كلّمه وسجّل رأيه في ⭐ تقييمات العملاء.');
             if ($id) {
                 $new[] = $id;
             }

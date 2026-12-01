@@ -97,9 +97,6 @@ class Dse_studio extends AdminController
         $data['sessions'] = $this->dse_studio_model->client_sessions($id);
         $data['scripts']  = $this->dse_studio_model->client_scripts($id);
         $data['posts']    = $this->dse_studio_model->client_posts($id);
-        $this->load->model('dse_ratings_model');
-        $data['ratings']  = $this->dse_ratings_model->client_ratings($id);
-        $data['crew']     = $this->dse_ratings_model->default_crew($id);
         $data['outbox']   = $this->dse_studio_model->outbox(20, $id);
         $data['invoices'] = $this->db->query('SELECT id, prefix, number, total, status, date FROM ' . db_prefix() . 'invoices WHERE clientid = ? ORDER BY id DESC LIMIT 30', [(int) $id])->result_array();
         $data['balances'] = $data['pkg_invoices'] = $data['pkg_events'] = $data['pkg_paid'] = $data['pkg_busy'] = $data['pkg_payments'] = $data['pkg_services'] = $data['pkg_installments'] = [];
@@ -665,22 +662,6 @@ class Dse_studio extends AdminController
     }
 
     /** صفحة المودريشن: يختار العميل ويحط لينك البوست ← يتبعت لجروب العميل */
-    /** تقييم العميل من مكالمة (لو ماقيّمش من اللينك) */
-    public function rate_call($post_id)
-    {
-        $this->need('view');
-        $this->load->model('dse_ratings_model');
-        $k = $this->dse_ratings_model;
-        $p = $this->db->query('SELECT clientid FROM ' . db_prefix() . 'dse_posts WHERE id = ?', [(int) $post_id])->row_array();
-        try {
-            $k->save_rating((int) $post_id, (array) $this->input->post('score'), (string) $this->input->post('note'), 'call');
-            set_alert('success', 'تقييم العميل اتسجل');
-        } catch (Exception $e) {
-            set_alert('danger', $e->getMessage());
-        }
-        redirect(admin_url('dse_studio/client/' . (int) ($p['clientid'] ?? 0) . '#ratings'));
-    }
-
     public function publishing()
     {
         if (!$this->can_publish()) {
@@ -691,12 +672,6 @@ class Dse_studio extends AdminController
         $data['recent']  = $this->dse_studio_model->recent_posts(40);
         $data['selected'] = (int) $this->input->get('client');
         $data['due']      = $this->dse_studio_model->due_today();
-        $data['staff']    = $this->staff_list();
-        $this->load->model('dse_ratings_model');
-        $data['crew']     = [];
-        foreach ($data['clients'] as $c) {
-            $data['crew'][(int) $c['userid']] = $this->dse_ratings_model->default_crew($c['userid']);
-        }
         $this->load->view('publishing', $data);
     }
 
@@ -713,7 +688,7 @@ class Dse_studio extends AdminController
                 throw new Exception('اختار العميل');
             }
             $at = $this->post('publish_at');
-            $m->publish_post($clientid, $this->post('type', 'reel'), $this->post('post_url'), $this->post('title'), $at, $this->post('shooter_id'), $this->post('editor_id'));
+            $m->publish_post($clientid, $this->post('type', 'reel'), $this->post('post_url'), $this->post('title'), $at);
             return $at && strtotime(str_replace('T', ' ', $at)) > time() + 60
                 ? 'اتسجل إنه متجدول ' . dse_day(str_replace('T', ' ', $at)) . ' الساعة ' . dse_time(str_replace('T', ' ', $at)) . ' — والعميل اتبعتله الميعاد واللينك'
                 : 'اتسجل إنه نزل ورسالة اللينك والتقييم راحت لجروب العميل';

@@ -1298,6 +1298,10 @@ class Dse_studio_model extends App_Model
             }
         }
         $token = bin2hex(random_bytes(10));
+        if (!(int) $shooter_id && $type !== 'design') { // المصوّر = مصوّر آخر جلسة اتقفلت للعميل (من الحجز)
+            $ls = $this->row('SELECT photographer_id FROM ' . $this->tbl('dse_sessions') . " WHERE clientid = ? AND status = 'done' AND photographer_id IS NOT NULL ORDER BY start_at DESC LIMIT 1", [(int) $clientid]);
+            $shooter_id = $ls ? (int) $ls['photographer_id'] : null;
+        }
         $this->db->insert($this->tbl('dse_posts'), [
             'clientid' => (int) $clientid, 'package_id' => $pkg ? (int) $pkg['id'] : null, 'type' => $type,
             'title' => $title, 'post_url' => $post_url, 'published_by' => $this->staff_id(), 'published_at' => $when, 'scheduled' => $sched ? 1 : 0,
@@ -1315,6 +1319,14 @@ class Dse_studio_model extends App_Model
             'balance' => $pkg ? $this->balance_text($pkg['id']) : '', 'end_date' => $pkg ? $pkg['end_date'] : '',
             'scheduled_at' => $sched ? $when : '',
         ]);
+        // مارينا: اسألي العميل رأيه وسجّليه (تقييمات العملاء في الـ KPI)
+        $c   = $this->client($clientid);
+        $aid = $this->add_alert($clientid, 'rating_ask', 'rating_ask:' . $id, '🎬 ' . $c['company'] . ': ' . (dse_post_types()[$type]['label'] ?? 'البوست')
+            . ($sched ? ' هينزل ' . dse_day($when) . ' الساعة ' . dse_time($when) : ' نزل ' . dse_day($when))
+            . ' — اسأل العميل رأيه في التصوير والمونتاج والسكربت وسجّله في ⭐ تقييمات العملاء.');
+        if ($aid) {
+            $this->new_alerts[] = $aid;
+        }
         if ($pkg) {
             $this->check_payment_due($pkg['id']);
         }
@@ -1782,7 +1794,7 @@ class Dse_studio_model extends App_Model
     {
         return $this->rows(
             'SELECT a.*, ' . $this->name_sql('c') . ' AS company FROM ' . $this->tbl('dse_alerts') . ' a LEFT JOIN ' . $this->tbl('clients') . ' c ON c.userid = a.clientid'
-            . ($open_only ? ' WHERE a.handled_at IS NULL' : '') . " ORDER BY a.handled_at IS NULL DESC, a.priority = 'urgent' DESC, a.id DESC LIMIT " . (int) $limit
+            . " WHERE a.alert_key NOT IN ('rating_ask','rating_missing')" . ($open_only ? ' AND a.handled_at IS NULL' : '') . " ORDER BY a.handled_at IS NULL DESC, a.priority = 'urgent' DESC, a.id DESC LIMIT " . (int) $limit
         );
     }
 

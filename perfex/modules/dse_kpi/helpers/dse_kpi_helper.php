@@ -29,6 +29,7 @@ function dse_kpi_metrics()
         'renewal'          => ['تجديد العملاء', 'الباقات اللي خلصت الشهر ده واتجددت', false],
         'rating_all'       => ['رضا العملاء', 'متوسط كل تقييمات العملاء الشهر ده (من 5)', false],
         'collection'       => ['التحصيل في الميعاد', 'الأقساط اللي ميعادها جه (من أسبوع أو أكتر) واتدفعت', false],
+        'ratings_logged'   => ['تقييمات العملاء اتسجلت', 'الفيديوهات اللي نزلت واتسجل رأي العميل فيها خلال يومين', false],
         'finance_entry'    => ['تسجيل المصروفات أول بأول', 'المصروفات اللي سجلتها خلال 3 أيام من تاريخها', false],
         'company_deadline' => ['متابعة تاسكات الشركة', 'متوسط الالتزام بالديدلاين لكل الموظفين', false],
         'payroll'          => ['المرتبات', 'المرتبات اتصرفت في ميعادها والبصمة اتراجعت', true],
@@ -45,7 +46,7 @@ function dse_kpi_roles()
         'production' => ['label' => 'تصوير ومونتاج', 'weights' => ['plan_morning' => 10, 'deadline' => 25, 'completion' => 15, 'returns' => 15, 'client_rating' => 25, 'manager' => 10]],
         'team_lead'  => ['label' => 'تيم ليدر الميديا', 'weights' => ['plan_morning' => 5, 'deadline' => 15, 'completion' => 10, 'client_rating' => 15, 'team_avg' => 25, 'team_deadline' => 20, 'manager' => 10]],
         'content'    => ['label' => 'محتوى وموديريشن', 'weights' => ['plan_morning' => 10, 'deadline' => 5, 'posts_on_time' => 30, 'scripts_ready' => 20, 'plan_ready' => 10, 'content_rating' => 15, 'manager' => 10]],
-        'account'    => ['label' => 'متابعة العملاء والمالية', 'weights' => ['plan_morning' => 5, 'client_followup' => 15, 'runway' => 15, 'alerts_24h' => 15, 'renewal' => 15, 'rating_all' => 10, 'collection' => 10, 'finance_entry' => 10, 'manager' => 5]],
+        'account'    => ['label' => 'متابعة العملاء والمالية', 'weights' => ['plan_morning' => 5, 'client_followup' => 15, 'runway' => 10, 'alerts_24h' => 15, 'renewal' => 15, 'ratings_logged' => 10, 'rating_all' => 5, 'collection' => 10, 'finance_entry' => 10, 'manager' => 5]],
         'hr'         => ['label' => 'الموارد البشرية', 'weights' => ['plan_morning' => 10, 'deadline' => 10, 'company_deadline' => 30, 'payroll' => 20, 'attendance' => 10, 'kpi_review' => 10, 'manager' => 10]],
     ];
 }
@@ -84,4 +85,16 @@ function dse_kpi_aspects($post_type = 'reel')
         return ['edit' => 'التصميم', 'content' => 'الفكرة والكلام'];
     }
     return ['shoot' => 'التصوير', 'edit' => 'المونتاج', 'content' => 'الفكرة والسكربت'];
+}
+
+
+/** مين يشوف كل الموظفين ويسجّل تقييمات العملاء (الأدمن + قايمة المديرين) */
+function dse_kpi_is_manager($sid = null)
+{
+    if ($sid === null && function_exists('is_admin') && is_admin()) {
+        return true;
+    }
+    $sid = $sid === null ? (int) get_staff_user_id() : (int) $sid;
+    $ids = array_filter(array_map('intval', preg_split('/[\s,;]+/', (string) get_option('dse_kpi_managers'))));
+    return in_array($sid, $ids, true);
 }

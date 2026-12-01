@@ -452,11 +452,9 @@ class Dse_kpi_model extends App_Model
         }
         $avg   = array_sum(array_column($rows, 'score')) / count($rows);
         $items = [];
-        foreach ($rows as $r) {
-            if ((int) $r['score'] <= 3) {
-                $items[] = str_repeat('⭐', (int) $r['score']) . ' ' . (dse_kpi_aspects()[$r['aspect']] ?? $r['aspect']) . ' — ' . $this->company($r['clientid'])
-                    . ($r['note'] ? ': "' . $r['note'] . '"' : '') . ($r['source'] === 'call' ? ' (من مكالمة)' : '');
-            }
+        foreach (array_reverse($rows) as $r) { // الأحدث الأول · الموظف بيشوف النجوم وكلام العميل (من غير مين سجّل)
+            $items[] = str_repeat('★', (int) $r['score']) . str_repeat('☆', 5 - (int) $r['score']) . ' ' . (dse_kpi_aspects()[$r['aspect']] ?? $r['aspect']) . ' — ' . $this->company($r['clientid'])
+                . ' ' . dse_kpi_day($r['created_at']) . ($r['note'] ? ': "' . $r['note'] . '"' : '');
         }
         return $this->result(100 * $avg / 5, round($avg, 1) . ' من 5 (' . count($rows) . ' تقييم)', $items);
     }
@@ -622,7 +620,7 @@ class Dse_kpi_model extends App_Model
             return $this->result(null, '');
         }
         $cut  = date('Y-m-d H:i:s', $this->t() - 86400);
-        $rows = $this->rows('SELECT id, clientid, alert_key, message, created_at, handled_at FROM ' . $this->tbl('dse_alerts') . " WHERE alert_key NOT IN ('wa_down','wa_up','rating_missing')
+        $rows = $this->rows('SELECT id, clientid, alert_key, message, created_at, handled_at FROM ' . $this->tbl('dse_alerts') . " WHERE alert_key NOT IN ('wa_down','wa_up','rating_missing','rating_ask')
             AND created_at BETWEEN ? AND ? AND created_at <= ?", [$start, $end . ' 23:59:59', $cut]);
         if (!$rows) {
             return $this->result(null, 'مفيش تنبيهات');
@@ -792,6 +790,8 @@ class Dse_kpi_model extends App_Model
                 return $this->m_collection($month);
             case 'finance_entry':
                 return $this->m_finance_entry($sid, $month);
+            case 'ratings_logged':
+                return $this->m_ratings_logged($month);
             case 'company_deadline':
                 return $this->m_company_deadline($sid, $month);
         }
@@ -927,6 +927,183 @@ class Dse_kpi_model extends App_Model
             $n++;
         }
         return $n;
+    }
+
+    /** الفيديوهات اللي نزلت (من يومين أو أكتر) واتسجل رأي العميل فيها خلال يومين */
+    private function m_ratings_logged($month)
+    {
+        [$start, $end] = $this->range($month);
+        if (!$this->has('dse_posts') || !$this->has('dse_kpi_ratings')) {
+            return $this->result(null, '');
+        }
+        $cut   = min($end . ' 23:59:59', date('Y-m-d H:i:s', $this->t() - 2 * 86400));
+        $posts = $this->rows('SELECT p.id, p.clientid, p.published_at, (SELECT MIN(r.created_at) FROM ' . $this->tbl('dse_kpi_ratings') . ' r WHERE r.post_id = p.id) AS rated_at
+            FROM ' . $this->tbl('dse_posts') . ' p WHERE p.published_at BETWEEN ? AND ? ORDER BY p.published_at', [$start, $cut]);
+        if (!$posts) {
+            return $this->result(null, 'مفيش فيديوهات نزلت من يومين أو أكتر');
+        }
+        $late = [];
+        foreach ($posts as $p) {
+            if (!$p['rated_at'] || strtotime($p['rated_at']) - strtotime($p['published_at']) > 2 * 86400) {
+                $late[] = $this->company($p['clientid']) . ' ' . dse_kpi_day($p['published_at']) . ': ' . ($p['rated_at'] ? 'اتسجل ' . dse_kpi_day($p['rated_at']) : 'لسه ماتسجلش');
+            }
+        }
+        return $this->result(100 * (count($posts) - count($late)) / count($posts), (count($posts) - count($late)) . ' من ' . count($posts) . ' فيديو', $late);
+    }
+
+    // =================================================================
+    // تقييمات العملاء (مارينا والمديرين بيسجّلوها)
+    // =================================================================
+    /** الموظف اللي بيتحسب له تقييم السكربت (دور المحتوى) */
+    private function content_staff($fallback = null)
+    {
+        foreach ($this->staff_roles() as $sid => $role) {
+            if ($role === 'content') {
+                return $sid;
+            }
+        }
+        return $fallback ? (int) $fallback : null;
+    }
+
+    /** اقتراح المونتير: اللي اتسجل على البوست ← آخر مونتير للعميل ← تاسك مونتاج فيها اسم العميل (آخر 10 أيام) */
+    private function suggest_editor($p)
+    {
+        if ((int) $p['editor_id']) {
+            return (int) $p['editor_id'];
+        }
+        $e = $this->row('SELECT editor_id FROM ' . $this->tbl('dse_posts') . ' WHERE clientid = ? AND editor_id IS NOT NULL ORDER BY id DESC LIMIT 1', [(int) $p['clientid']]);
+        if ($e) {
+            return (int) $e['editor_id'];
+        }
+        if (!$this->has('tasks') || !$this->has('task_assigned')) {
+            return null;
+        }
+        $words = array_filter(preg_split('/[\s\/\-\.]+/u', str_replace(['دكتور', 'دكتورة', 'د/', 'عيادة', 'عيادات'], ' ', (string) $p['company'])), function ($w) { return mb_strlen($w) >= 3; });
+        $kinds = $p['type'] === 'design' ? ['تصميم'] : ['مونتاج', 'تقطيع'];
+        foreach ($words as $w) {
+            foreach ($kinds as $kd) {
+                $t = $this->row('SELECT a.staffid FROM ' . $this->tbl('tasks') . ' t JOIN ' . $this->tbl('task_assigned') . ' a ON a.taskid = t.id WHERE t.name LIKE ? AND t.name LIKE ? AND t.dateadded >= ? ORDER BY t.id DESC LIMIT 1',
+                    ['%' . $kd . '%', '%' . $w . '%', date('Y-m-d', strtotime($p['published_at']) - 10 * 86400)]);
+                if ($t) {
+                    return (int) $t['staffid'];
+                }
+            }
+        }
+        return null;
+    }
+
+    /** الفيديوهات اللي نزلت آخر 30 يوم ولسه محدش سجّل رأي العميل فيها (الأقدم فوق) */
+    public function pending_ratings($days = 30)
+    {
+        $this->ensure_schema();
+        if (!$this->has('dse_posts') || !$this->has('dse_kpi_ratings')) {
+            return [];
+        }
+        $rows = $this->rows('SELECT p.*, c.company FROM ' . $this->tbl('dse_posts') . ' p JOIN ' . $this->tbl('clients') . ' c ON c.userid = p.clientid
+            WHERE p.published_at BETWEEN ? AND ? AND NOT EXISTS (SELECT 1 FROM ' . $this->tbl('dse_kpi_ratings') . ' r WHERE r.post_id = p.id) ORDER BY p.published_at, p.id',
+            [date('Y-m-d', $this->t() - $days * 86400), $this->now()]);
+        foreach ($rows as &$r) {
+            if (!(int) $r['shooter_id'] && $r['type'] !== 'design' && $this->has('dse_sessions')) {
+                $ls = $this->row('SELECT photographer_id FROM ' . $this->tbl('dse_sessions') . " WHERE clientid = ? AND status = 'done' AND photographer_id IS NOT NULL AND start_at <= ? ORDER BY start_at DESC LIMIT 1", [(int) $r['clientid'], $r['published_at']]);
+                $r['shooter_id'] = $ls ? (int) $ls['photographer_id'] : null;
+            }
+            $r['editor_suggest'] = $this->suggest_editor($r);
+            $r['days']           = (int) floor(($this->t() - strtotime($r['published_at'])) / 86400);
+        }
+        return $rows;
+    }
+
+    /** آخر التقييمات اللي اتسجلت (للمراجعة) */
+    public function recent_ratings($limit = 40)
+    {
+        $this->ensure_schema();
+        if (!$this->has('dse_posts') || !$this->has('dse_kpi_ratings')) {
+            return [];
+        }
+        $out = [];
+        foreach ($this->rows('SELECT r.*, p.type, p.post_url, p.published_at, c.company, s.firstname, s.lastname, b.firstname AS by_name FROM ' . $this->tbl('dse_kpi_ratings') . ' r
+            JOIN ' . $this->tbl('dse_posts') . ' p ON p.id = r.post_id JOIN ' . $this->tbl('clients') . ' c ON c.userid = r.clientid
+            LEFT JOIN ' . $this->tbl('staff') . ' s ON s.staffid = r.staff_id LEFT JOIN ' . $this->tbl('staff') . ' b ON b.staffid = r.created_by
+            ORDER BY r.id DESC LIMIT ' . (int) ($limit * 3)) as $r) {
+            $k = (int) $r['post_id'];
+            if (!isset($out[$k])) {
+                if (count($out) >= $limit) {
+                    break;
+                }
+                $out[$k] = ['post_id' => $k, 'company' => $r['company'], 'type' => $r['type'], 'post_url' => $r['post_url'], 'published_at' => $r['published_at'],
+                    'source' => $r['source'], 'by' => $r['by_name'], 'note' => $r['note'], 'created_at' => $r['created_at'], 'aspects' => []];
+            }
+            $out[$k]['aspects'][$r['aspect']] = ['score' => (int) $r['score'], 'staff' => trim($r['firstname'] . ' ' . $r['lastname'])];
+        }
+        return array_values($out);
+    }
+
+    /**
+     * مارينا (أو مدير) بتسجّل رأي العميل: مين صوّر · مين منتج · النجوم (التصوير / المونتاج / السكربت)
+     * التصوير ← المصوّر · المونتاج ← المونتير · السكربت ← موظف المحتوى (مادونا)
+     */
+    public function save_client_rating($post_id, $shooter_id, $editor_id, array $scores, $note = '')
+    {
+        $this->ensure_schema();
+        $p = $this->row('SELECT * FROM ' . $this->tbl('dse_posts') . ' WHERE id = ?', [(int) $post_id]);
+        if (!$p) {
+            throw new Exception('الفيديو مش موجود');
+        }
+        if ($this->row('SELECT id FROM ' . $this->tbl('dse_kpi_ratings') . " WHERE post_id = ? AND source = 'client' LIMIT 1", [(int) $post_id])) {
+            throw new Exception('العميل قيّم الفيديو ده بنفسه من اللينك');
+        }
+        $aspects = dse_kpi_aspects($p['type']);
+        $clean   = [];
+        foreach ($aspects as $k => $label) {
+            $v = isset($scores[$k]) ? (int) $scores[$k] : 0;
+            if ($v < 1 || $v > 5) {
+                throw new Exception('اختار نجوم ' . $label . ' (من 1 لـ 5)');
+            }
+            $clean[$k] = $v;
+        }
+        $note = trim((string) $note);
+        if (min($clean) <= 3 && mb_strlen($note) < 3) {
+            throw new Exception('اكتب العميل قال إيه — التقييم 3 أو أقل لازم يبقى معاه السبب');
+        }
+        $shooter_id = isset($aspects['shoot']) ? (int) $shooter_id : 0;
+        $editor_id  = (int) $editor_id;
+        if (isset($aspects['shoot']) && !$shooter_id) {
+            throw new Exception('اختار مين صوّر');
+        }
+        if (!$editor_id) {
+            throw new Exception('اختار مين ' . ($p['type'] === 'design' ? 'صمّم' : 'منتج'));
+        }
+        $this->db->update($this->tbl('dse_posts'), ['shooter_id' => $shooter_id ?: null, 'editor_id' => $editor_id], ['id' => (int) $p['id']]);
+        $this->db->query('DELETE FROM ' . $this->tbl('dse_kpi_ratings') . ' WHERE post_id = ?', [(int) $p['id']]);
+        $staff = ['shoot' => $shooter_id ?: null, 'edit' => $editor_id, 'content' => $this->content_staff($p['published_by'])];
+        foreach ($clean as $k => $v) {
+            $this->db->insert($this->tbl('dse_kpi_ratings'), [
+                'post_id' => (int) $p['id'], 'clientid' => (int) $p['clientid'], 'staff_id' => $staff[$k], 'aspect' => $k, 'score' => $v, 'source' => 'call',
+                'note' => $note !== '' ? mb_substr($note, 0, 500) : null, 'created_by' => get_staff_user_id() ?: null, 'created_at' => $this->now(),
+            ]);
+        }
+        if ($this->has('dse_alerts')) {
+            $this->db->query('UPDATE ' . $this->tbl('dse_alerts') . " SET handled_at = ?, handled_by = ?, resolution = ? WHERE dedupe_key IN (?, ?) AND handled_at IS NULL",
+                [$this->now(), get_staff_user_id() ?: null, 'رأي العميل اتسجل', 'rating_ask:' . (int) $p['id'], 'rating_missing:' . (int) $p['id']]);
+        }
+        $this->cache = [];
+        return count($clean);
+    }
+
+    /** إيميل الأحد لكل موظف: كارت الـ KPI بتاعه بس */
+    public function staff_card_html($sid, $month)
+    {
+        $r = $this->compute($sid, $month);
+        [$a, $b] = $this->range($month);
+        $h = '<div dir="rtl" style="font-family:Tahoma,Arial;max-width:640px"><h3 style="margin:0">📊 الـ KPI بتاعك يا ' . html_escape($r['name']) . '</h3>'
+            . '<p style="color:#64748b;margin:4px 0 12px">' . html_escape($this->period_text($month)) . ' — لحد النهارده</p>'
+            . '<p style="font-size:28px;margin:0;color:' . dse_kpi_color($r['total']) . '"><b>' . ($r['total'] === null ? '—' : $r['total'] . '%') . '</b> <span style="font-size:14px">' . html_escape($r['tier'][1]) . '</span></p>'
+            . '<table cellpadding="6" style="border-collapse:collapse;margin-top:12px;width:100%" border="1"><tr style="background:#f1f5f9"><th>المؤشر</th><th>الوزن</th><th>الدرجة</th><th>التفاصيل</th></tr>';
+        foreach ($r['metrics'] as $m) {
+            $h .= '<tr><td>' . html_escape($m['label']) . '</td><td>' . (float) $m['weight'] . '%</td><td style="color:' . dse_kpi_color($m['score']) . '"><b>' . ($m['score'] === null ? '—' : $m['score'] . '%') . '</b></td><td style="font-size:12px">'
+                . html_escape($m['value']) . ($m['items'] ? '<br>' . implode('<br>', array_map('html_escape', array_slice($m['items'], 0, 5))) . (count($m['items']) > 5 ? '<br>…' : '') : '') . '</td></tr>';
+        }
+        return $h . '</table><p><a href="' . (function_exists('admin_url') ? admin_url('dse_kpi/staff/' . (int) $sid) : '') . '">افتح الـ KPI بتاعك</a></p></div>';
     }
 
     // =================================================================
