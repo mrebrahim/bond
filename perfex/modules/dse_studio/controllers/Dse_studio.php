@@ -97,6 +97,9 @@ class Dse_studio extends AdminController
         $data['sessions'] = $this->dse_studio_model->client_sessions($id);
         $data['scripts']  = $this->dse_studio_model->client_scripts($id);
         $data['posts']    = $this->dse_studio_model->client_posts($id);
+        $this->load->model('dse_kpi_model');
+        $data['ratings']  = $this->dse_kpi_model->client_ratings($id);
+        $data['crew']     = $this->dse_kpi_model->default_crew($id);
         $data['outbox']   = $this->dse_studio_model->outbox(20, $id);
         $data['invoices'] = $this->db->query('SELECT id, prefix, number, total, status, date FROM ' . db_prefix() . 'invoices WHERE clientid = ? ORDER BY id DESC LIMIT 30', [(int) $id])->result_array();
         $data['balances'] = $data['pkg_invoices'] = $data['pkg_events'] = $data['pkg_paid'] = $data['pkg_busy'] = $data['pkg_payments'] = $data['pkg_services'] = $data['pkg_installments'] = [];
@@ -662,6 +665,128 @@ class Dse_studio extends AdminController
     }
 
     /** صفحة المودريشن: يختار العميل ويحط لينك البوست ← يتبعت لجروب العميل */
+    // =================================================================
+    // KPI الموظفين
+    // =================================================================
+    private function kpi_model()
+    {
+        $this->load->model('dse_kpi_model');
+        $this->dse_kpi_model->studio = $this->dse_studio_model;
+        return $this->dse_kpi_model;
+    }
+
+    private function kpi_month()
+    {
+        $m = (string) $this->input->get('month');
+        return preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $m) ? $m : date('Y-m');
+    }
+
+    /** لوحة الـ KPI — للأدمن */
+    public function kpi()
+    {
+        if (!is_admin()) {
+            if (get_option('dse_kpi_staff_view') === '1') {
+                redirect(admin_url('dse_studio/kpi_staff/' . get_staff_user_id()));
+            }
+            access_denied(DSE_STUDIO_MODULE_NAME);
+        }
+        $k     = $this->kpi_model();
+        $month = $this->kpi_month();
+        $this->load->view('kpi', ['title' => _l('dse_menu_kpi'), 'month' => $month, 'rows' => $k->overview($month), 'roles' => $k->staff_roles()]);
+    }
+
+    /** كارت موظف: كل مؤشر ودرجته وليه اتخصم — الموظف يشوف بتاعه بس */
+    public function kpi_staff($sid)
+    {
+        $sid = (int) $sid;
+        if (!is_admin() && ($sid !== (int) get_staff_user_id() || get_option('dse_kpi_staff_view') !== '1')) {
+            access_denied(DSE_STUDIO_MODULE_NAME);
+        }
+        $k     = $this->kpi_model();
+        $month = $this->kpi_month();
+        $r     = $k->result_for($sid, $month);
+        if (!$r['role']) {
+            set_alert('warning', 'الموظف ده مالوش دور في الـ KPI — حدده من إعدادات الـ KPI');
+            redirect(admin_url(is_admin() ? 'dse_studio/kpi_settings' : 'dashboard'));
+        }
+        $this->load->view('kpi_staff', ['title' => 'KPI — ' . $r['name'], 'month' => $month, 'r' => $r, 'history' => $k->history($sid, $month)]);
+    }
+
+    /** تقييم المدير / checklist الـ HR (بتعليق إجباري) */
+    public function kpi_manual($sid)
+    {
+        if (!is_admin()) {
+            access_denied(DSE_STUDIO_MODULE_NAME);
+        }
+        $k     = $this->kpi_model();
+        $month = (string) $this->input->post('month');
+        try {
+            $k->save_manual((int) $sid, $month, (string) $this->input->post('item'), $this->input->post('score'), $this->input->post('comment'));
+            set_alert('success', 'التقييم اتسجل');
+        } catch (Exception $e) {
+            set_alert('danger', $e->getMessage());
+        }
+        redirect(admin_url('dse_studio/kpi_staff/' . (int) $sid . '?month=' . rawurlencode($month)));
+    }
+
+    public function kpi_settings()
+    {
+        if (!is_admin()) {
+            access_denied(DSE_STUDIO_MODULE_NAME);
+        }
+        $k = $this->kpi_model();
+        if ($this->input->post()) {
+            try {
+                $k->save_roles((array) $this->input->post('role'));
+                $k->save_weights((array) $this->input->post('w'));
+                foreach (['dse_kpi_tiers', 'dse_kpi_weekend', 'dse_kpi_morning_hour', 'dse_kpi_rating_followup_ids', 'dse_kpi_report_ids'] as $o) {
+                    if ($this->input->post($o) !== null) {
+                        update_option($o, trim((string) $this->input->post($o)));
+                    }
+                }
+                update_option('dse_kpi_staff_view', $this->input->post('dse_kpi_staff_view') === '1' ? '1' : '0');
+                update_option('dse_kpi_internal_rating', $this->input->post('dse_kpi_internal_rating') === '1' ? '1' : '0');
+                set_alert('success', 'إعدادات الـ KPI اتحفظت');
+            } catch (Exception $e) {
+                set_alert('danger', $e->getMessage());
+            }
+            redirect(admin_url('dse_studio/kpi_settings'));
+        }
+        $this->load->view('kpi_settings', ['title' => 'إعدادات الـ KPI', 'staff' => $this->staff_list(), 'roles' => $k->staff_roles() + (json_decode((string) get_option('dse_kpi_roles'), true) ?: []),
+            'weights' => array_map(function ($r) use ($k) { return $k->weights($r); }, array_combine(array_keys(dse_kpi_roles()), array_keys(dse_kpi_roles())))]);
+    }
+
+    /** اقفل شهر فات بإيدك (الكرون بيقفله لوحده أول الشهر) */
+    public function kpi_snapshot()
+    {
+        if (!is_admin()) {
+            access_denied(DSE_STUDIO_MODULE_NAME);
+        }
+        $month = (string) $this->input->post('month');
+        try {
+            $n = $this->kpi_model()->snapshot_month($month);
+            set_alert('success', $n ? 'شهر ' . $month . ' اتقفل لـ ' . $n . ' موظف' : 'الشهر ده مقفول خلاص');
+        } catch (Exception $e) {
+            set_alert('danger', $e->getMessage());
+        }
+        redirect(admin_url('dse_studio/kpi?month=' . rawurlencode($month)));
+    }
+
+    /** تقييم العميل من مكالمة (لو ماقيّمش من اللينك) */
+    public function rate_call($post_id)
+    {
+        $this->need('view');
+        $k = $this->kpi_model();
+        $p = $this->db->query('SELECT clientid FROM ' . db_prefix() . 'dse_posts WHERE id = ?', [(int) $post_id])->row_array();
+        try {
+            $k->save_rating((int) $post_id, (array) $this->input->post('score'), (string) $this->input->post('note'), 'call');
+            set_alert('success', 'تقييم العميل اتسجل');
+        } catch (Exception $e) {
+            set_alert('danger', $e->getMessage());
+        }
+        redirect(admin_url('dse_studio/client/' . (int) ($p['clientid'] ?? 0) . '#ratings'));
+    }
+
     public function publishing()
     {
         if (!$this->can_publish()) {
@@ -672,6 +797,12 @@ class Dse_studio extends AdminController
         $data['recent']  = $this->dse_studio_model->recent_posts(40);
         $data['selected'] = (int) $this->input->get('client');
         $data['due']      = $this->dse_studio_model->due_today();
+        $data['staff']    = $this->staff_list();
+        $this->load->model('dse_kpi_model');
+        $data['crew']     = [];
+        foreach ($data['clients'] as $c) {
+            $data['crew'][(int) $c['userid']] = $this->dse_kpi_model->default_crew($c['userid']);
+        }
         $this->load->view('publishing', $data);
     }
 
@@ -688,7 +819,7 @@ class Dse_studio extends AdminController
                 throw new Exception('اختار العميل');
             }
             $at = $this->post('publish_at');
-            $m->publish_post($clientid, $this->post('type', 'reel'), $this->post('post_url'), $this->post('title'), $at);
+            $m->publish_post($clientid, $this->post('type', 'reel'), $this->post('post_url'), $this->post('title'), $at, $this->post('shooter_id'), $this->post('editor_id'));
             return $at && strtotime(str_replace('T', ' ', $at)) > time() + 60
                 ? 'اتسجل إنه متجدول ' . dse_day(str_replace('T', ' ', $at)) . ' الساعة ' . dse_time(str_replace('T', ' ', $at)) . ' — والعميل اتبعتله الميعاد واللينك'
                 : 'اتسجل إنه نزل ورسالة اللينك والتقييم راحت لجروب العميل';

@@ -1,0 +1,55 @@
+<?php defined('BASEPATH') or exit('No direct script access allowed'); ?>
+<?php init_head(); ?>
+<?php $prev = date('Y-m', strtotime($month . '-01 -1 month')); $next = date('Y-m', strtotime($month . '-01 +1 month')); $past = $month < date('Y-m'); ?>
+<style>
+.dse-kpi .bar{height:8px;background:#eef2f7;border-radius:6px;overflow:hidden}.dse-kpi .bar>div{height:100%}
+.dse-kpi .big{font-size:26px;font-weight:700;line-height:1}
+.dse-kpi .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px}
+.dse-kpi .card{background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:14px}
+.dse-kpi .m{display:flex;justify-content:space-between;gap:8px;font-size:12px;margin-top:6px}
+</style>
+<div id="wrapper"><div class="content dse-kpi">
+  <div class="panel_s"><div class="panel-body">
+    <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between">
+      <h4 class="tw-font-semibold" style="margin:0">📊 KPI الموظفين — <?= html_escape($month); ?> <?= $past ? '' : '<small class="text-muted">(لحد النهارده — بيتحدث لوحده)</small>'; ?></h4>
+      <div>
+        <a class="btn btn-default btn-sm" href="?month=<?= $prev; ?>">→ <?= $prev; ?></a>
+        <a class="btn btn-default btn-sm" href="?month=<?= date('Y-m'); ?>">الشهر ده</a>
+        <a class="btn btn-default btn-sm" href="?month=<?= $next; ?>"><?= $next; ?> ←</a>
+        <a class="btn btn-default btn-sm" href="<?= admin_url('dse_studio/kpi_settings'); ?>">⚙️ الأدوار والأوزان</a>
+      </div>
+    </div>
+    <p class="text-muted" style="margin:8px 0 0">كل الأرقام بتتحسب من السيستم: تاسكات Perfex بميعادها الأصلي · تقييم العملاء · الـ CRM · الاستوديو. المؤشر اللي مالوش داتا مبيدخلش في الحساب. تقييم المدير بس هو اليدوي (بتعليق).</p>
+  </div></div>
+
+  <?php if (!$rows) { ?>
+    <div class="alert alert-warning">مفيش موظفين ليهم أدوار — حدد دور كل موظف من <a href="<?= admin_url('dse_studio/kpi_settings'); ?>">إعدادات الـ KPI</a>.</div>
+  <?php } ?>
+  <div class="grid">
+    <?php foreach ($rows as $r) { $c = dse_kpi_color($r['total']); $missing_manual = 0; foreach ($r['metrics'] as $m) { if ($m['manual'] && $m['score'] === null) { $missing_manual++; } } ?>
+      <a class="card" href="<?= admin_url('dse_studio/kpi_staff/' . (int) $r['staff_id'] . '?month=' . $month); ?>" style="color:inherit;text-decoration:none">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
+          <div><b><?= html_escape($r['name']); ?></b><div class="small text-muted"><?= html_escape($r['role_label']); ?><?= !empty($r['frozen']) ? ' · 🔒 مقفول' : ''; ?></div></div>
+          <div style="text-align:left"><div class="big" style="color:<?= $c; ?>"><?= $r['total'] === null ? '—' : $r['total'] . '%'; ?></div><span class="label label-<?= $r['tier'][2]; ?>"><?= $r['tier'][1]; ?></span></div>
+        </div>
+        <?php foreach ($r['metrics'] as $m) { ?>
+          <div class="m"><span><?= html_escape($m['label']); ?> <span class="text-muted">(<?= (float) $m['weight']; ?>%)</span></span><b style="color:<?= dse_kpi_color($m['score']); ?>"><?= $m['score'] === null ? '—' : $m['score'] . '%'; ?></b></div>
+          <div class="bar"><div style="width:<?= (int) ($m['score'] ?? 0); ?>%;background:<?= dse_kpi_color($m['score']); ?>"></div></div>
+        <?php } ?>
+        <?php if ($missing_manual) { ?><div class="small text-warning" style="margin-top:8px">✍️ ناقص <?= $missing_manual; ?> تقييم يدوي</div><?php } ?>
+      </a>
+    <?php } ?>
+  </div>
+
+  <?php if ($past && $rows && empty($rows[0]['frozen'])) { ?>
+    <div class="panel_s mtop15"><div class="panel-body">
+      <?= form_open(admin_url('dse_studio/kpi_snapshot'), ['onsubmit' => "return confirm('بعد القفل الأرقام مبتتغيرش (حتى لو اتسجل تقييم متأخر). تقفل؟')"]); ?>
+        <input type="hidden" name="month" value="<?= html_escape($month); ?>">
+        <button class="btn btn-default btn-sm">🔒 اقفل شهر <?= html_escape($month); ?> دلوقتي</button>
+        <span class="small text-muted">— السيستم بيقفله لوحده أول الشهر اللي بعده</span>
+      <?= form_close(); ?>
+    </div></div>
+  <?php } ?>
+</div></div>
+<?php init_tail(); ?>
+</body></html>

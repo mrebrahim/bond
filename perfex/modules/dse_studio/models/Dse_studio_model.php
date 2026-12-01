@@ -1261,7 +1261,7 @@ class Dse_studio_model extends App_Model
      * سجّل بوست نزل — أو اتجدول (Schedule) لميعاد: $publish_at فاضي = نزل دلوقتي.
      * الرسالة بتروح للعميل دلوقتي وفيها الميعاد ("🗓 هينزل الخميس 05/11 الساعة 8:00 م")، والبوست بيتحسب على يوم نزوله.
      */
-    public function publish_post($clientid, $type, $post_url, $title = null, $publish_at = null)
+    public function publish_post($clientid, $type, $post_url, $title = null, $publish_at = null, $shooter_id = null, $editor_id = null)
     {
         $this->client($clientid);
         $this->ensure_renewal_columns();
@@ -1297,17 +1297,19 @@ class Dse_studio_model extends App_Model
                 throw new Exception('رصيد التصميمات خلص');
             }
         }
+        $token = bin2hex(random_bytes(10));
         $this->db->insert($this->tbl('dse_posts'), [
             'clientid' => (int) $clientid, 'package_id' => $pkg ? (int) $pkg['id'] : null, 'type' => $type,
             'title' => $title, 'post_url' => $post_url, 'published_by' => $this->staff_id(), 'published_at' => $when, 'scheduled' => $sched ? 1 : 0,
+            'shooter_id' => $type === 'design' || !(int) $shooter_id ? null : (int) $shooter_id, 'editor_id' => (int) $editor_id ?: null, 'rate_token' => $token,
         ]);
         $id = (int) $this->db->insert_id();
         if ($type === 'design') {
             $this->add_usage($pkg['id'], 'design', 1, 'post', null, $id);
         }
-        $feedback = strtr((string) $this->opt('dse_feedback_url', ''), [
-            '{client_code}' => dse_client_code($clientid), '{post_id}' => (string) $id,
-        ]);
+        $feedback = $this->opt('dse_kpi_internal_rating', '1') === '1' && function_exists('site_url')
+            ? site_url('dse_studio/rate/p/' . $token) // تقييم من السيستم ← بيتحسب في الـ KPI للمصوّر والمونتير
+            : strtr((string) $this->opt('dse_feedback_url', ''), ['{client_code}' => dse_client_code($clientid), '{post_id}' => (string) $id]);
         $this->queue_wa($clientid, 'published', 'published:' . $id, [
             'type' => $type, 'post_url' => $post_url, 'feedback_url' => $feedback,
             'balance' => $pkg ? $this->balance_text($pkg['id']) : '', 'end_date' => $pkg ? $pkg['end_date'] : '',
@@ -3261,6 +3263,7 @@ class Dse_studio_model extends App_Model
             dse_studio_add_missing_columns(['dse_clients' => ['renewal_status', 'renewal_note', 'renewal_updated_at', 'wa_link_error'], 'dse_packages' => ['historic', 'grace_days'], 'dse_posts' => ['scheduled'],
                 'dse_content_items' => ['viral', 'views']]);
             dse_studio_add_missing_columns(['dse_clients' => ['specialty', 'specialty_other']]); // 1.9.5
+            dse_studio_add_missing_columns(['dse_posts' => ['shooter_id', 'editor_id', 'rate_token']]); // 2.0.0 KPI
             $CI = &get_instance();
             foreach (['dse_publish_slots', 'dse_content_plans', 'dse_content_items', 'dse_package_services', 'dse_package_installments', 'dse_churn'] as $t) { // جداول اتضافت بعد كده
                 if (is_object($CI) && isset($CI->db) && !$CI->db->table_exists($this->tbl($t))) {
