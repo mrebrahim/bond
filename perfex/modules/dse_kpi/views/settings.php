@@ -35,15 +35,21 @@
     <div class="col-md-7">
       <div class="panel_s"><div class="panel-body">
         <h4 class="tw-font-semibold" style="margin-top:0">⚖️ الأوزان لكل دور (المجموع 100%)</h4>
-        <p class="text-muted small">0 = المؤشر مش داخل للدور ده. ✍️ = يدوي (تقييم مدير / HR بتعليق).</p>
+        <p class="text-muted small">كل دور قدامه مؤشراته ووزن كل واحد (المجموع لازم 100%). ✍️ = يدوي (تقييم مدير / HR بتعليق). عايز تضيف مؤشر لدور؟ افتح "مؤشرات تانية" وحطله وزن.</p>
         <?php foreach ($defs as $rk => $d) { $w = $weights[$rk]; ?>
           <details class="mbot10" <?= $rk === 'production' ? 'open' : ''; ?>><summary class="bold" style="cursor:pointer"><?= html_escape($d['label']); ?> <span class="text-muted small" data-sum="<?= $rk; ?>"></span></summary>
-            <table class="table table-condensed" style="margin-top:6px"><tbody>
-              <?php foreach ($mets as $mk => $m) { ?>
+            <?php $row = function ($mk, $m, $val) use ($rk) { ?>
                 <tr><td><?= $m[2] ? '✍️ ' : ''; ?><?= html_escape($m[0]); ?><div class="small text-muted"><?= html_escape(str_replace('{hour}', (string) (get_option('dse_kpi_morning_hour') ?: 11), $m[1])); ?></div></td>
-                  <td style="width:90px"><input type="number" min="0" max="100" step="1" name="w[<?= $rk; ?>][<?= $mk; ?>]" value="<?= isset($w[$mk]) ? (float) $w[$mk] : 0; ?>" class="form-control input-sm" data-role="<?= $rk; ?>"></td></tr>
-              <?php } ?>
+                  <td style="width:90px"><input type="number" min="0" max="100" step="1" name="w[<?= $rk; ?>][<?= $mk; ?>]" value="<?= $val; ?>" class="form-control input-sm" data-role="<?= $rk; ?>"></td></tr>
+            <?php }; ?>
+            <table class="table table-condensed" style="margin-top:6px"><tbody>
+              <?php foreach ($mets as $mk => $m) { if (!empty($w[$mk])) { $row($mk, $m, (float) $w[$mk]); } } ?>
             </tbody></table>
+            <details class="mbot10"><summary class="small text-muted" style="cursor:pointer">➕ مؤشرات تانية ممكن تضيفها للدور ده (وزنها دلوقتي 0 = مش داخلة)</summary>
+              <table class="table table-condensed"><tbody>
+                <?php foreach ($mets as $mk => $m) { if (empty($w[$mk])) { $row($mk, $m, 0); } } ?>
+              </tbody></table>
+            </details>
           </details>
         <?php } ?>
       </div></div>
