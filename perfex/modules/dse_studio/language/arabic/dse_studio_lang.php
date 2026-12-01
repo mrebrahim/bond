@@ -19,6 +19,4 @@ $lang['dse_menu_messages'] = 'رسايل الواتساب';
 $lang['dse_menu_renewals'] = 'مستنيين تجديد';
 $lang['dse_menu_media'] = 'كالندر المحتوى (الميديا)';
 $lang['dse_menu_library'] = 'مكتبة الـ Viral 🔥';
-$lang['dse_menu_kpi'] = '📊 KPI الموظفين';
-$lang['dse_menu_kpi_mine'] = 'الـ KPI بتاعي';
 $lang['dse_menu_finance'] = '💰 اللوحة المالية';

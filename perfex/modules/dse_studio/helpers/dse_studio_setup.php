@@ -282,18 +282,7 @@ function dse_studio_schema()
             ],
             'indexes' => ['idx_dse_churn_client' => '(`clientid`)', 'idx_dse_churn_date' => '(`created_at`)'],
         ],
-        // ===== KPI =====
-        'dse_kpi_tasks' => [ // الميعاد الأصلي لكل تاسك في Perfex (Perfex مابيحفظش التغيير)
-            'cols' => [
-                '`task_id` INT NOT NULL PRIMARY KEY',
-                '`original_due` DATE NULL',
-                '`current_due` DATE NULL',
-                '`changes` INT NOT NULL DEFAULT 0',   // اترحّلت كام مرة
-                '`first_seen` DATETIME NOT NULL',
-                '`last_change` DATETIME NULL',
-            ],
-            'indexes' => [],
-        ],
+        // تقييم العميل للبوست — بلاجين الـ KPI بتقرا منه
         'dse_kpi_ratings' => [ // تقييم العميل (من اللينك أو مكالمة)
             'cols' => [
                 '{pk}',
@@ -308,32 +297,6 @@ function dse_studio_schema()
                 '`created_at` DATETIME NOT NULL',
             ],
             'indexes' => ['idx_dse_kpi_ratings_staff' => '(`staff_id`, `created_at`)', 'idx_dse_kpi_ratings_post' => '(`post_id`)'],
-        ],
-        'dse_kpi_manual' => [ // تقييم المدير + checklist الـ HR (بتعليق إجباري)
-            'cols' => [
-                '{pk}',
-                '`staff_id` INT NOT NULL',
-                '`month` CHAR(7) NOT NULL',
-                '`item` VARCHAR(30) NOT NULL',
-                '`score` INT NOT NULL',
-                '`comment` VARCHAR(500) NOT NULL',
-                '`created_by` INT NULL',
-                '`created_at` DATETIME NOT NULL',
-            ],
-            'indexes' => ['uq_dse_kpi_manual' => 'UNIQUE (`staff_id`, `month`, `item`)'],
-        ],
-        'dse_kpi_snapshots' => [ // نتيجة الشهر بعد ما يقفل (مبتتغيرش)
-            'cols' => [
-                '{pk}',
-                '`staff_id` INT NOT NULL',
-                '`month` CHAR(7) NOT NULL',
-                '`role` VARCHAR(20) NULL',
-                '`total` DECIMAL(5,1) NULL',
-                '`tier` VARCHAR(10) NULL',
-                '`details` TEXT NULL',
-                '`created_at` DATETIME NOT NULL',
-            ],
-            'indexes' => ['uq_dse_kpi_snapshots' => 'UNIQUE (`staff_id`, `month`)'],
         ],
         'dse_alerts' => [
             'cols' => [
@@ -400,16 +363,8 @@ function dse_studio_default_options()
         'dse_default_posts_per_week' => '2',   // معدل النشر لو العميل لسه مانزلش حاجة     // العميل بيظهر في "مستنيين تجديد" قبل نهاية باقته بالأيام دي    // الباقة اللي فيها رصيد بتفضل شغالة 15 يوم بعد تاريخ نهايتها علشان نخلص الريلز
         'dse_feedback_url'         => 'https://docs.google.com/forms/d/e/1FAIpQLSdqw--gHY0XPOeyGOqTq4QvXeJBBO8arwWN669wtC3KnZmZtA/viewform?usp=pp_url&entry.878760930={client_code}&entry.220082110={post_id}',
         'dse_rules_text'           => "📌 *قواعد التعامل* — من فضلك اقراها كويس\n\n1) مواعيد التصوير بتتحجز مسبقًا.\n2) الإلغاء أو التأجيل قبل الميعاد بأقل من 24 ساعة بيتخصم من رصيد الباقة.\n3) عدم الحضور من غير إبلاغ بيتخصم من الرصيد.\n4) لو هتصور أكتر من ريل هات أكتر من لبس (لبس لكل 3 ريلز تقريبًا).\n5) السكربتات بتتبعت هنا للموافقة قبل التصوير.\n6) كل ريل ليه تعديلين بعد التسليم.\n7) الرصيد اللي ماتستخدمش في مدة الباقة مش بيترحّل للباقة الجاية.\n8) الباقة بتتفعل بعد الدفع.\n9) متبعتش باسوردات في الجروب — الأكسس بيكون بإضافتنا Partner.",
-        // ===== KPI =====
-        'dse_kpi_roles'            => '{"7":"production","8":"production","2":"team_lead","15":"content","16":"account","3":"hr"}',
-        'dse_kpi_weights'          => '',      // JSON بيغيّر أوزان الأدوار (فاضي = الافتراضي)
-        'dse_kpi_tiers'            => '90,80,70', // بونص كامل · نص بونص · مفيش بونص · تحت الأخيرة = قعدة متابعة
-        'dse_kpi_staff_view'       => '1',     // الموظف يشوف الـ KPI بتاعه
-        'dse_kpi_weekend'          => '5',     // أيام الإجازة (0 الأحد … 5 الجمعة 6 السبت) — مفصولة بفاصلة
-        'dse_kpi_morning_hour'     => '12',    // خطة اليوم لازم تتكتب قبل الساعة دي
-        'dse_kpi_internal_rating'  => '1',     // لينك التقييم من السيستم (بيتحسب في الـ KPI) بدل جوجل فورم
-        'dse_kpi_rating_followup_ids' => '16', // مين يتابع التقييمات الناقصة (مارينا سامح)
-        'dse_kpi_report_ids'       => '1',     // مين يوصله التقرير الأسبوعي
+        'dse_kpi_internal_rating'  => '1',     // لينك التقييم من السيستم (بلاجين الـ KPI بتحسبه) بدل جوجل فورم
+        'dse_kpi_rating_followup_ids' => '16', // مين يتابع العملاء اللي ماقيّموش (مارينا سامح)
         'dse_last_daily_run'       => '',
     ];
 }
@@ -417,7 +372,7 @@ function dse_studio_default_options()
 
 if (!defined('DSE_STUDIO_SCHEMA_VERSION')) {
 /** نسخة الجداول — زوّدها مع أي جدول جديد */
-    define('DSE_STUDIO_SCHEMA_VERSION', '18');
+    define('DSE_STUDIO_SCHEMA_VERSION', '19');
 }
 
 if (!function_exists('dse_studio_ensure_schema')) {

@@ -1439,8 +1439,20 @@ test('السيرفر بنسخة قديمة من الداتابيز (من غير 
 });
 
 echo "\nKPI الموظفين:\n";
-require_once __DIR__ . '/../modules/dse_studio/helpers/dse_kpi_helper.php';
-require_once __DIR__ . '/../modules/dse_studio/models/Dse_kpi_model.php';
+require_once __DIR__ . '/../modules/dse_kpi/helpers/dse_kpi_setup.php';
+require_once __DIR__ . '/../modules/dse_kpi/helpers/dse_kpi_helper.php';
+require_once __DIR__ . '/../modules/dse_kpi/models/Dse_kpi_model.php';
+require_once __DIR__ . '/../modules/dse_studio/models/Dse_ratings_model.php';
+foreach (dse_kpi_schema() as $t => $def) { foreach (dse_kpi_create_sql($t, $def, 'tbl', 'sqlite') as $sql) { $db->pdo->exec(str_replace('`', '"', $sql)); } }
+foreach (dse_kpi_default_options() as $ok => $ov) { add_option($ok, $ov); }
+function renderk($view, $vars) {
+    extract($vars);
+    ob_start();
+    include __DIR__ . '/../modules/dse_kpi/views/' . $view . '.php';
+    $html = ob_get_clean();
+    ok(strlen($html) > 200, $view . ' فاضي');
+    return $html;
+}
 if (!function_exists('site_url')) { function site_url($p = '') { return 'https://crm.test/' . $p; } }
 $db->pdo->exec('CREATE TABLE tbltasks (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, dateadded TEXT, startdate TEXT, duedate TEXT, datefinished TEXT, status INT, addedfrom INT)');
 $db->pdo->exec('CREATE TABLE tbltask_assigned (id INTEGER PRIMARY KEY AUTOINCREMENT, staffid INT, taskid INT)');
@@ -1453,7 +1465,10 @@ foreach ([[8, 'أندرو', 'أيمن'], [2, 'مينا', 'غبريال'], [15, '
 $k = new Dse_kpi_model();
 $k->db = $db;
 $k->studio = $m;
-$kt = function ($when) use ($k, $m) { $k->fixed_time = strtotime($when); $m->fixed_time = strtotime($when); };
+$rt = new Dse_ratings_model();
+$rt->db = $db;
+$GLOBALS['kpi_rt'] = $rt;
+$kt = function ($when) use ($k, $m, $rt) { $k->fixed_time = strtotime($when); $m->fixed_time = strtotime($when); $rt->fixed_time = strtotime($when); };
 $task = function ($sid, $name, $added, $due, $finished = null) use ($db) {
     $db->insert('tbltasks', ['name' => $name, 'dateadded' => $added, 'startdate' => substr($added, 0, 10), 'duedate' => $due, 'datefinished' => $finished, 'status' => $finished ? 5 : 4, 'addedfrom' => $sid]);
     $id = $db->insert_id();
@@ -1497,7 +1512,7 @@ test('الديدلاين بالميعاد الأصلي · التسليم · ال
     ok($r['total'] !== null && abs($r['coverage'] - 65) < 0.01, 'المؤشرات اللي مالهاش داتا مش داخلة: ' . $r['coverage']);
 });
 
-test('تقييم العميل: لينك في رسالة "البوست نزل" · بيتحسب للمصوّر والمونتير · يتعدّل أسبوع · مكالمة لو ماقيّمش · تنبيه بعد 3 أيام', function () use ($k, $kt, $m, $db) {
+test('تقييم العميل: لينك في رسالة "البوست نزل" · بيتحسب للمصوّر والمونتير · يتعدّل أسبوع · مكالمة لو ماقيّمش · تنبيه بعد 3 أيام', function () use ($k, $kt, $m, $db, $rt) {
     $kt('2028-02-25 10:00:00');
     $db->insert('tblclients', ['company' => 'عيادة KPI']); $c = $db->insert_id();
     $m->create_package($c, 'شهري', 9000, '2028-03-01', 30, ['reel' => 10, 'design' => 4]);
@@ -1509,20 +1524,20 @@ test('تقييم العميل: لينك في رسالة "البوست نزل" ·
     ok((int) $post['shooter_id'] === 7 && (int) $post['editor_id'] === 8 && strlen($post['rate_token']) === 20);
     $msg = q("SELECT body FROM tbldse_wa_outbox WHERE dedupe_key = ?", ['published:' . $p1]);
     ok(!$msg || strpos($msg[0]['body'], 'https://crm.test/dse_studio/rate/p/' . $post['rate_token']) !== false, $msg[0]['body'] ?? '');
-    ok($k->post_by_token('xyz') === null && $k->post_by_token($post['rate_token'])['company'] === 'عيادة KPI');
-    throws(function () use ($k, $p1) { $k->save_rating($p1, ['shoot' => 5, 'edit' => 9, 'content' => 4]); }, 'اختار تقييم المونتاج');
-    $k->save_rating($p1, ['shoot' => 5, 'edit' => 3, 'content' => 4], 'الإضاءة حلوة بس القطع سريع');
+    ok($rt->post_by_token('xyz') === null && $rt->post_by_token($post['rate_token'])['company'] === 'عيادة KPI');
+    throws(function () use ($rt, $p1) { $rt->save_rating($p1, ['shoot' => 5, 'edit' => 9, 'content' => 4]); }, 'اختار تقييم المونتاج');
+    $rt->save_rating($p1, ['shoot' => 5, 'edit' => 3, 'content' => 4], 'الإضاءة حلوة بس القطع سريع');
     $kt('2028-03-06 10:00:00');
-    $k->save_rating($p1, ['shoot' => 5, 'edit' => 4, 'content' => 4], 'عدّلت رأيي'); // بيتعدّل
+    $rt->save_rating($p1, ['shoot' => 5, 'edit' => 4, 'content' => 4], 'عدّلت رأيي'); // بيتعدّل
     ok(count(q('SELECT id FROM tbldse_kpi_ratings WHERE post_id = ?', [$p1])) === 3);
-    throws(function () use ($k, $p1) { $k->save_rating($p1, ['shoot' => 1, 'edit' => 1, 'content' => 1], '', 'call'); }, 'العميل قيّم');
+    throws(function () use ($rt, $p1) { $rt->save_rating($p1, ['shoot' => 1, 'edit' => 1, 'content' => 1], '', 'call'); }, 'العميل قيّم');
     // البوست التاني ماقيّمش ← بعد 3 أيام تنبيه ← مارينا تكلمه وتسجل
     $kt('2028-03-09 10:00:00');
-    $a = $k->check_missing_ratings($m);
+    $a = $rt->check_missing_ratings($m);
     ok(count($a) === 1 && q('SELECT alert_key FROM tbldse_alerts WHERE id = ?', [$a[0]])[0]['alert_key'] === 'rating_missing');
-    ok($k->check_missing_ratings($m) === [], 'مرة واحدة');
+    ok($rt->check_missing_ratings($m) === [], 'مرة واحدة');
     $GLOBALS['STAFF'] = 16;
-    $k->save_rating($p2, ['shoot' => 4, 'edit' => 2, 'content' => 5], 'قال المونتاج بطيء', 'call');
+    $rt->save_rating($p2, ['shoot' => 4, 'edit' => 2, 'content' => 5], 'قال المونتاج بطيء', 'call');
     $GLOBALS['STAFF'] = 1;
     ok(q('SELECT handled_at FROM tbldse_alerts WHERE id = ?', [$a[0]])[0]['handled_at'] !== null, 'التنبيه اتقفل');
     $kt('2028-03-20 10:00:00');
@@ -1531,7 +1546,7 @@ test('تقييم العميل: لينك في رسالة "البوست نزل" ·
     $r8 = $k->compute(8, '2028-03')['metrics']['client_rating']; // مونتاج 4 · 2
     ok($r7['score'] == 90 && $r8['score'] == 60, json_encode([$r7, $r8], JSON_UNESCAPED_UNICODE));
     ok(strpos(implode(' ', $r8['items']), 'قال المونتاج بطيء') !== false && strpos(implode(' ', $r8['items']), 'من مكالمة') !== false);
-    ok(count($k->client_ratings($c)) === 2);
+    ok(count($rt->client_ratings($c)) === 2);
     $GLOBALS['kpi_k'] = $k;
 });
 
@@ -1622,23 +1637,40 @@ test('الأدوار والأوزان: الموظف اللي مشي مبيظهر
 test('صفحات الـ KPI وصفحة التقييم بتترسم', function () use ($m) {
     $k = $GLOBALS['kpi_k'];
     $k->fixed_time = strtotime('2028-03-20 10:00:00');
-    $h = render('kpi', ['month' => '2028-03', 'rows' => $k->overview('2028-03'), 'roles' => $k->staff_roles()]);
+    $h = renderk('index', ['month' => '2028-03', 'rows' => $k->overview('2028-03'), 'roles' => $k->staff_roles()]);
     ok(strpos($h, 'أندرو إسحاق') !== false && strpos($h, 'الالتزام بالديدلاين') !== false && strpos($h, '🔒 مقفول') !== false, 'لوحة الـ KPI');
-    $s = render('kpi_staff', ['month' => '2028-03', 'r' => $k->result_for(7, '2028-03'), 'history' => $k->history(7, '2028-03')]);
+    $s = renderk('staff', ['month' => '2028-03', 'r' => $k->result_for(7, '2028-03'), 'history' => $k->history(7, '2028-03')]);
     ok(strpos($s, 'اترحّلت 1 مرة') !== false && strpos($s, 'ساعد في تصوير') !== false, 'كارت الموظف');
     $k2 = new Dse_kpi_model(); $k2->db = $GLOBALS['dbx']; $k2->studio = $m; $k2->fixed_time = strtotime('2028-03-20 10:00:00');
-    $s2 = render('kpi_staff', ['month' => '2028-03', 'r' => $k2->compute(16, '2028-03'), 'history' => []]);
+    $s2 = renderk('staff', ['month' => '2028-03', 'r' => $k2->compute(16, '2028-03'), 'history' => []]);
     ok(strpos($s2, 'name="comment"') !== false && strpos($s2, 'مارينا') !== false, 'فورم تقييم المدير');
-    $st = render('kpi_settings', ['staff' => q('SELECT staffid, firstname, lastname FROM tblstaff'), 'roles' => $k->staff_roles(), 'weights' => array_map(function ($r) use ($k) { return $k->weights($r); }, array_combine(array_keys(dse_kpi_roles()), array_keys(dse_kpi_roles())))]);
+    $st = renderk('settings', ['staff' => q('SELECT staffid, firstname, lastname FROM tblstaff'), 'roles' => $k->staff_roles(), 'weights' => array_map(function ($r) use ($k) { return $k->weights($r); }, array_combine(array_keys(dse_kpi_roles()), array_keys(dse_kpi_roles())))]);
     ok(strpos($st, 'name="w[production][deadline]"') !== false && strpos($st, '<option value="production" selected>') !== false, 'الإعدادات');
     file_put_contents(sys_get_temp_dir() . '/dse_kpi.html', $h);
     file_put_contents(sys_get_temp_dir() . '/dse_kpi_staff.html', $s);
     $tok = q('SELECT rate_token FROM tbldse_posts WHERE post_url = ?', ['https://instagram.com/p/k1'])[0]['rate_token'];
-    $rp = render('rate', ['post' => $k->post_by_token($tok), 'token' => $tok, 'msg' => null, 'err' => null]);
+    $rp = render('rate', ['post' => $GLOBALS['kpi_rt']->post_by_token($tok), 'token' => $tok, 'msg' => null, 'err' => null]);
     ok(substr_count($rp, 'type="radio"') === 15 && strpos($rp, 'checked') !== false && strpos($rp, 'عدّل التقييم') !== false, 'صفحة التقييم');
     file_put_contents(sys_get_temp_dir() . '/dse_rate.html', $rp);
     $bad = render('rate', ['post' => null, 'token' => 'x', 'msg' => null, 'err' => null]);
     ok(strpos($bad, 'اللينك ده مش شغال') !== false);
+});
+
+test('بلاجين الـ KPI لوحدها (من غير الاستوديو): التاسكات شغالة والمؤشرات التانية من غير داتا', function () {
+    $d = new FakeDb();
+    foreach (dse_kpi_schema() as $t => $def) { foreach (dse_kpi_create_sql($t, $def, 'tbl', 'sqlite') as $sql) { $d->pdo->exec(str_replace('`', '"', $sql)); } }
+    $d->pdo->exec('CREATE TABLE tblstaff (staffid INTEGER PRIMARY KEY, firstname TEXT, lastname TEXT, email TEXT, active INT, admin INT)');
+    $d->pdo->exec('CREATE TABLE tblclients (userid INTEGER PRIMARY KEY, company TEXT)');
+    $d->pdo->exec('CREATE TABLE tbltasks (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, dateadded TEXT, startdate TEXT, duedate TEXT, datefinished TEXT, status INT, addedfrom INT)');
+    $d->pdo->exec('CREATE TABLE tbltask_assigned (id INTEGER PRIMARY KEY AUTOINCREMENT, staffid INT, taskid INT)');
+    $d->insert('tblstaff', ['staffid' => 16, 'firstname' => 'مارينا', 'lastname' => 'سامح', 'email' => 'm@x', 'active' => 1, 'admin' => 0]);
+    $d->insert('tbltasks', ['name' => 'متابعة', 'dateadded' => '2028-03-01 09:00:00', 'duedate' => '2028-03-01', 'datefinished' => '2028-03-01 15:00:00', 'status' => 5, 'addedfrom' => 16]);
+    $d->insert('tbltask_assigned', ['staffid' => 16, 'taskid' => 1]);
+    $k = new Dse_kpi_model(); $k->db = $d; $k->fixed_time = strtotime('2028-03-02 10:00:00'); // قبل الضهر ← النهارده لسه مبيتحسبش
+    Dse_kpi_model::reset_schema_check();
+    $k->track_tasks();
+    $r = $k->compute(16, '2028-03');
+    ok($r['role'] === 'account' && $r['metrics']['plan_morning']['score'] == 100 && $r['metrics']['renewal']['score'] === null && $r['metrics']['rating_all']['score'] === null && $r['total'] == 100, json_encode($r['metrics'], JSON_UNESCAPED_UNICODE));
 });
 
 echo "\n$passed passed · $failed failed\n";

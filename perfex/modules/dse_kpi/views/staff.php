@@ -1,6 +1,6 @@
 <?php defined('BASEPATH') or exit('No direct script access allowed'); ?>
 <?php init_head(); ?>
-<?php $prev = date('Y-m', strtotime($month . '-01 -1 month')); $next = date('Y-m', strtotime($month . '-01 +1 month')); $sid = (int) $r['staff_id']; $self = admin_url('dse_studio/kpi_staff/' . $sid); ?>
+<?php $prev = date('Y-m', strtotime($month . '-01 -1 month')); $next = date('Y-m', strtotime($month . '-01 +1 month')); $sid = (int) $r['staff_id']; $self = admin_url('dse_kpi/staff/' . $sid); ?>
 <style>
 .dse-kpi .bar{height:10px;background:#eef2f7;border-radius:6px;overflow:hidden}.dse-kpi .bar>div{height:100%}
 .dse-kpi .big{font-size:40px;font-weight:700;line-height:1}
@@ -17,7 +17,7 @@
       <div>
         <a class="btn btn-default btn-sm" href="<?= $self; ?>?month=<?= $prev; ?>">→ <?= $prev; ?></a>
         <a class="btn btn-default btn-sm" href="<?= $self; ?>?month=<?= $next; ?>"><?= $next; ?> ←</a>
-        <?php if (is_admin()) { ?><a class="btn btn-default btn-sm" href="<?= admin_url('dse_studio/kpi?month=' . $month); ?>">كل الموظفين</a><?php } ?>
+        <?php if (is_admin()) { ?><a class="btn btn-default btn-sm" href="<?= admin_url('dse_kpi?month=' . $month); ?>">كل الموظفين</a><?php } ?>
       </div>
     </div>
     <?php if ($history) { ?>
@@ -40,7 +40,7 @@
         </details>
       <?php } ?>
       <?php if ($m['manual'] && is_admin() && empty($r['frozen'])) { ?>
-        <?= form_open(admin_url('dse_studio/kpi_manual/' . $sid), ['class' => 'form-inline mtop10']); ?>
+        <?= form_open(admin_url('dse_kpi/manual/' . $sid), ['class' => 'form-inline mtop10']); ?>
           <input type="hidden" name="month" value="<?= html_escape($month); ?>"><input type="hidden" name="item" value="<?= html_escape($key); ?>">
           <input type="number" name="score" min="0" max="100" class="form-control input-sm" style="width:90px" placeholder="0-100" value="<?= $m['score'] === null ? '' : (int) $m['score']; ?>" required>
           <input name="comment" class="form-control input-sm" style="min-width:280px" placeholder="السبب (إجباري) — مثلًا: ساعد التيم في تصوير د/فادي" required minlength="5">

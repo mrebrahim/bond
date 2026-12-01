@@ -2,7 +2,7 @@
 <?php init_head(); ?>
 <?php $defs = dse_kpi_roles(); $mets = dse_kpi_metrics(); $o = function ($k, $d = '') { $v = get_option($k); return html_escape($v === '' || $v === null ? $d : $v); }; ?>
 <div id="wrapper"><div class="content">
-  <?= form_open(admin_url('dse_studio/kpi_settings')); ?>
+  <?= form_open(admin_url('dse_kpi/settings')); ?>
   <div class="row">
     <div class="col-md-5">
       <div class="panel_s"><div class="panel-body">
@@ -24,12 +24,9 @@
         <div class="form-group"><label>الشرايح (بونص كامل، نص بونص، مفيش بونص) — تحت آخر رقم = قعدة متابعة</label><input name="dse_kpi_tiers" value="<?= $o('dse_kpi_tiers', '90,80,70'); ?>" class="form-control" dir="ltr"></div>
         <div class="form-group"><label>خطة اليوم لازم تتكتب قبل الساعة</label><input type="number" min="8" max="18" name="dse_kpi_morning_hour" value="<?= $o('dse_kpi_morning_hour', '12'); ?>" class="form-control"></div>
         <div class="form-group"><label>أيام الإجازة (0 الأحد · 5 الجمعة · 6 السبت)</label><input name="dse_kpi_weekend" value="<?= $o('dse_kpi_weekend', '5'); ?>" class="form-control" dir="ltr"></div>
-        <div class="form-group"><label>مين يتابع العملاء اللي ماقيّموش (أرقام الموظفين)</label><input name="dse_kpi_rating_followup_ids" value="<?= $o('dse_kpi_rating_followup_ids'); ?>" class="form-control" dir="ltr"></div>
         <div class="form-group"><label>مين يوصله التقرير الأسبوعي (الأحد)</label><input name="dse_kpi_report_ids" value="<?= $o('dse_kpi_report_ids', '1'); ?>" class="form-control" dir="ltr"></div>
         <div class="form-group"><label>الموظف يشوف الـ KPI بتاعه؟</label>
           <select name="dse_kpi_staff_view" class="form-control"><option value="1" <?= get_option('dse_kpi_staff_view') === '1' ? 'selected' : ''; ?>>أيوه — كل واحد يشوف كارته بس</option><option value="0" <?= get_option('dse_kpi_staff_view') !== '1' ? 'selected' : ''; ?>>لأ — للأدمن بس</option></select></div>
-        <div class="form-group"><label>لينك التقييم في رسالة "البوست نزل"</label>
-          <select name="dse_kpi_internal_rating" class="form-control"><option value="1" <?= get_option('dse_kpi_internal_rating') !== '0' ? 'selected' : ''; ?>>من السيستم (بيتحسب للمصوّر والمونتير)</option><option value="0" <?= get_option('dse_kpi_internal_rating') === '0' ? 'selected' : ''; ?>>جوجل فورم القديم (مش بيتحسب)</option></select></div>
       </div></div>
     </div>
 

@@ -11,12 +11,12 @@ class Rate extends App_Controller
     public function __construct()
     {
         parent::__construct();
-        $this->load->model(DSE_STUDIO_MODULE_NAME . '/dse_kpi_model');
+        $this->load->model(DSE_STUDIO_MODULE_NAME . '/dse_ratings_model');
     }
 
     public function p($token = '')
     {
-        $k    = $this->dse_kpi_model;
+        $k    = $this->dse_ratings_model;
         $post = $k->post_by_token($token);
         $msg  = null;
         $err  = null;

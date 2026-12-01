@@ -2,11 +2,12 @@
 
 defined('BASEPATH') or exit('No direct script access allowed');
 
-require_once __DIR__ . '/../helpers/dse_studio_setup.php';
+require_once __DIR__ . '/../helpers/dse_kpi_setup.php';
 require_once __DIR__ . '/../helpers/dse_kpi_helper.php';
 
 /**
  * KPI الموظفين — كله بيتحسب من الداتا: تاسكات Perfex (بالميعاد الأصلي) · تقييم العملاء · الـ CRM · الاستوديو.
+ * بلاجين لوحدها: بتقرا من جداول بلاجين الاستوديو لو موجودة (البوستات · التقييمات · الباقات · التنبيهات · الكالندر)، ولو مش موجودة المؤشرات دي بتبقى من غير داتا.
  * أي مؤشر مالوش داتا في الشهر (null) مبيدخلش في الحساب والأوزان بتتوزع على الباقي — مفيش "أسبوع فاضي = صفر".
  */
 class Dse_kpi_model extends App_Model
@@ -61,19 +62,16 @@ class Dse_kpi_model extends App_Model
         return $this->db->table_exists($this->tbl($t));
     }
 
-    /** الجداول/الأعمدة الجديدة لو Perfex ماشغّلش الـ migration */
+    /** الجداول لو Perfex ماشغّلش الـ migration */
     public function ensure_schema()
     {
         if (self::$schema_checked) {
             return;
         }
         self::$schema_checked = true;
-        if (function_exists('dse_studio_add_missing_columns')) {
-            dse_studio_add_missing_columns(['dse_posts' => ['shooter_id', 'editor_id', 'rate_token']]);
-        }
-        foreach (['dse_kpi_tasks', 'dse_kpi_ratings', 'dse_kpi_manual', 'dse_kpi_snapshots'] as $t) {
+        foreach (dse_kpi_schema() as $t => $def) {
             if (!$this->has($t)) {
-                foreach (dse_studio_create_sql($t, dse_studio_schema()[$t], db_prefix(), ($this->db->dbdriver ?? 'mysqli') === 'sqlite' ? 'sqlite' : 'mysql', 'utf8mb4') as $sql) {
+                foreach (dse_kpi_create_sql($t, $def, db_prefix(), ($this->db->dbdriver ?? 'mysqli') === 'sqlite' ? 'sqlite' : 'mysql', 'utf8mb4') as $sql) {
                     $this->db->query($sql);
                 }
             }
@@ -409,6 +407,9 @@ class Dse_kpi_model extends App_Model
     private function m_rating($month, array $aspects, $sid = null)
     {
         [$start, $end] = $this->range($month);
+        if (!$this->has('dse_kpi_ratings') || !$this->has('dse_posts')) {
+            return $this->result(null, 'بلاجين الاستوديو مش متسطبة');
+        }
         $sql = 'SELECT r.*, p.post_url FROM ' . $this->tbl('dse_kpi_ratings') . ' r LEFT JOIN ' . $this->tbl('dse_posts') . ' p ON p.id = r.post_id
             WHERE r.created_at BETWEEN ? AND ? AND r.aspect IN (' . implode(',', array_fill(0, count($aspects), '?')) . ')';
         $b = array_merge([$start, $end . ' 23:59:59'], $aspects);
@@ -437,6 +438,9 @@ class Dse_kpi_model extends App_Model
     private function active_clients($month)
     {
         [$start, $end] = $this->range($month);
+        if (!$this->has('dse_packages')) {
+            return [];
+        }
         return $this->rows('SELECT DISTINCT p.clientid FROM ' . $this->tbl('dse_packages') . " p WHERE p.status IN ('active','pending','expired') AND (p.historic IS NULL OR p.historic = 0)
             AND p.start_date <= ? AND p.end_date >= ?", [$end, $start]);
     }
@@ -444,7 +448,7 @@ class Dse_kpi_model extends App_Model
     private function m_posts_on_time($month)
     {
         [$start, , $until] = $this->range($month);
-        if (!$this->studio || !$this->has('dse_publish_slots')) {
+        if (!$this->studio || !$this->has('dse_publish_slots') || !$this->has('dse_posts')) {
             return $this->result(null, '');
         }
         $scores = [];
@@ -569,6 +573,9 @@ class Dse_kpi_model extends App_Model
     private function m_runway($month)
     {
         [$start, $end] = $this->range($month);
+        if (!$this->has('dse_alerts')) {
+            return $this->result(null, '');
+        }
         $clients = $this->active_clients($month);
         if (!$clients) {
             return $this->result(null, 'مفيش عملاء شغالين');
@@ -582,6 +589,9 @@ class Dse_kpi_model extends App_Model
     private function m_alerts_24h($month)
     {
         [$start, $end] = $this->range($month);
+        if (!$this->has('dse_alerts')) {
+            return $this->result(null, '');
+        }
         $cut  = date('Y-m-d H:i:s', $this->t() - 86400);
         $rows = $this->rows('SELECT id, clientid, alert_key, message, created_at, handled_at FROM ' . $this->tbl('dse_alerts') . " WHERE alert_key NOT IN ('wa_down','wa_up','rating_missing')
             AND created_at BETWEEN ? AND ? AND created_at <= ?", [$start, $end . ' 23:59:59', $cut]);
@@ -600,6 +610,9 @@ class Dse_kpi_model extends App_Model
     private function m_renewal($month)
     {
         [$start, , $until] = $this->range($month);
+        if (!$this->has('dse_packages')) {
+            return $this->result(null, '');
+        }
         $ended = $this->rows('SELECT id, clientid, end_date FROM ' . $this->tbl('dse_packages') . " WHERE (historic IS NULL OR historic = 0) AND status <> 'cancelled' AND end_date BETWEEN ? AND ?", [$start, $until]);
         if (!$ended) {
             return $this->result(null, 'مفيش باقات خلصت لسه');
@@ -888,112 +901,6 @@ class Dse_kpi_model extends App_Model
     }
 
     // =================================================================
-    // تقييم العميل: اللينك والمكالمة
-    // =================================================================
-    public function new_token()
-    {
-        return bin2hex(random_bytes(10));
-    }
-
-    /** المصوّر الافتراضي = مصوّر آخر جلسة اتقفلت · المونتير = آخر مونتير اشتغل للعميل */
-    public function default_crew($cid)
-    {
-        $this->ensure_schema();
-        $s = $this->row('SELECT photographer_id FROM ' . $this->tbl('dse_sessions') . " WHERE clientid = ? AND status = 'done' AND photographer_id IS NOT NULL ORDER BY start_at DESC LIMIT 1", [(int) $cid]);
-        $e = $this->row('SELECT editor_id FROM ' . $this->tbl('dse_posts') . ' WHERE clientid = ? AND editor_id IS NOT NULL ORDER BY id DESC LIMIT 1', [(int) $cid]);
-        return ['shooter_id' => $s ? (int) $s['photographer_id'] : null, 'editor_id' => $e ? (int) $e['editor_id'] : null];
-    }
-
-    public function post_by_token($token)
-    {
-        $this->ensure_schema();
-        if (!preg_match('/^[a-f0-9]{20}$/', (string) $token)) {
-            return null;
-        }
-        $p = $this->row('SELECT p.*, c.company FROM ' . $this->tbl('dse_posts') . ' p JOIN ' . $this->tbl('clients') . ' c ON c.userid = p.clientid WHERE p.rate_token = ?', [$token]);
-        if (!$p) {
-            return null;
-        }
-        $p['ratings'] = $this->rows('SELECT aspect, score, note, source FROM ' . $this->tbl('dse_kpi_ratings') . ' WHERE post_id = ?', [(int) $p['id']]);
-        return $p;
-    }
-
-    /**
-     * يسجّل التقييم: $scores = ['shoot' => 5, 'edit' => 4, 'content' => 5]
-     * من العميل (اللينك — يقدر يعدّل خلال 7 أيام) أو من مكالمة (مارينا — لو العميل ماقيّمش)
-     */
-    public function save_rating($post_id, array $scores, $note = '', $source = 'client')
-    {
-        $this->ensure_schema();
-        $p = $this->row('SELECT * FROM ' . $this->tbl('dse_posts') . ' WHERE id = ?', [(int) $post_id]);
-        if (!$p) {
-            throw new Exception('البوست مش موجود');
-        }
-        $aspects = dse_kpi_aspects($p['type']);
-        $clean   = [];
-        foreach ($aspects as $k => $label) {
-            $v = isset($scores[$k]) ? (int) $scores[$k] : 0;
-            if ($v < 1 || $v > 5) {
-                throw new Exception('اختار تقييم ' . $label . ' (من 1 لـ 5 نجوم)');
-            }
-            $clean[$k] = $v;
-        }
-        $prev = $this->rows('SELECT source, created_at FROM ' . $this->tbl('dse_kpi_ratings') . ' WHERE post_id = ?', [(int) $post_id]);
-        if ($prev) {
-            if ($source === 'call' && in_array('client', array_column($prev, 'source'), true)) {
-                throw new Exception('العميل قيّم البوست ده بنفسه');
-            }
-            if ($source === 'client' && strtotime($prev[0]['created_at']) < $this->t() - 7 * 86400) {
-                throw new Exception('التقييم اتسجل من أكتر من أسبوع — شكرًا ليك 🙏');
-            }
-            $this->db->query('DELETE FROM ' . $this->tbl('dse_kpi_ratings') . ' WHERE post_id = ?', [(int) $post_id]);
-        }
-        $staff = ['shoot' => $p['shooter_id'], 'edit' => $p['editor_id'], 'content' => $p['published_by']];
-        foreach ($clean as $k => $v) {
-            $this->db->insert($this->tbl('dse_kpi_ratings'), [
-                'post_id' => (int) $p['id'], 'clientid' => (int) $p['clientid'], 'staff_id' => $staff[$k] ? (int) $staff[$k] : null, 'aspect' => $k, 'score' => $v,
-                'source' => $source === 'call' ? 'call' : 'client', 'note' => trim((string) $note) !== '' ? mb_substr(trim((string) $note), 0, 500) : null,
-                'created_by' => $source === 'call' ? (get_staff_user_id() ?: null) : null, 'created_at' => $this->now(),
-            ]);
-        }
-        // التنبيه "العميل ماقيّمش" يتقفل
-        $this->db->query('UPDATE ' . $this->tbl('dse_alerts') . " SET handled_at = ?, resolution = ? WHERE dedupe_key = ? AND handled_at IS NULL", [$this->now(), 'اتقيّم', 'rating_missing:' . (int) $p['id']]);
-        return count($clean);
-    }
-
-    /** بوستات العميل الأخيرة وتقييمها (لصفحة العميل) */
-    public function client_ratings($cid, $days = 45)
-    {
-        $this->ensure_schema();
-        $posts = $this->rows('SELECT p.id, p.type, p.post_url, p.published_at, p.shooter_id, p.editor_id, p.rate_token FROM ' . $this->tbl('dse_posts') . ' p
-            WHERE p.clientid = ? AND p.published_at >= ? AND p.published_at <= ? ORDER BY p.published_at DESC', [(int) $cid, date('Y-m-d', $this->t() - $days * 86400), $this->now()]);
-        foreach ($posts as &$p) {
-            $p['ratings'] = [];
-            foreach ($this->rows('SELECT aspect, score, source, note FROM ' . $this->tbl('dse_kpi_ratings') . ' WHERE post_id = ?', [(int) $p['id']]) as $r) {
-                $p['ratings'][$r['aspect']] = $r;
-            }
-        }
-        return $posts;
-    }
-
-    /** بوستات نزلت من 3 أيام لـ 14 يوم ومحدش قيّمها ← تنبيه لمتابعة العملاء (مرة لكل بوست) */
-    public function check_missing_ratings($studio)
-    {
-        $this->ensure_schema();
-        $new  = [];
-        $rows = $this->rows('SELECT p.id, p.clientid, p.type, p.published_at FROM ' . $this->tbl('dse_posts') . ' p WHERE p.rate_token IS NOT NULL AND p.published_at BETWEEN ? AND ?
-            AND NOT EXISTS (SELECT 1 FROM ' . $this->tbl('dse_kpi_ratings') . ' r WHERE r.post_id = p.id)', [date('Y-m-d H:i:s', $this->t() - 14 * 86400), date('Y-m-d H:i:s', $this->t() - 3 * 86400)]);
-        foreach ($rows as $p) {
-            $id = $studio->add_alert($p['clientid'], 'rating_missing', 'rating_missing:' . (int) $p['id'],
-                $this->company($p['clientid']) . ' ماقيّمش ' . (dse_post_types()[$p['type']]['label'] ?? 'البوست') . ' اللي نزل ' . dse_kpi_day($p['published_at']) . ' — كلّمه وسجّل تقييمه من صفحة العميل (⭐ تقييمات العميل).');
-            if ($id) {
-                $new[] = $id;
-            }
-        }
-        return $new;
-    }
-
-    // =================================================================
     // التقرير الأسبوعي
     // =================================================================
     public function weekly_report_html($month)
@@ -1011,7 +918,7 @@ class Dse_kpi_model extends App_Model
             $h .= '<tr><td>' . html_escape($r['name']) . '</td><td>' . html_escape($r['role_label']) . '</td><td style="color:' . dse_kpi_color($r['total']) . '"><b>' . ($r['total'] === null ? '—' : $r['total'] . '%') . '</b></td><td>'
                 . html_escape($r['tier'][1]) . '</td><td>' . ($weak ? html_escape($weak['label']) . ' (' . $weak['score'] . '%)' : '') . '</td></tr>';
         }
-        return $h . '</table><p><a href="' . (function_exists('admin_url') ? admin_url('dse_studio/kpi') : '') . '">افتح الـ KPI</a></p></div>';
+        return $h . '</table><p><a href="' . (function_exists('admin_url') ? admin_url('dse_kpi') : '') . '">افتح الـ KPI</a></p></div>';
     }
 }
 

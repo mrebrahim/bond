@@ -586,9 +586,9 @@ $inv_name = function ($i) { return function_exists('format_invoice_number') ? fo
 
         <!-- ===== تقييمات العميل (KPI) ===== -->
         <div class="panel_s" id="ratings"><div class="panel-body">
-          <h5 class="bold">⭐ تقييمات العميل <span class="text-muted small">(آخر 45 يوم — بتتحسب في الـ KPI للمصوّر والمونتير والمحتوى)</span></h5>
+          <h5 class="bold">⭐ تقييمات العميل <span class="text-muted small">(آخر 45 يوم — بتتسجل على المصوّر والمونتير والمحتوى)</span></h5>
           <?php $rt_rows = $ratings ?? []; if (!$rt_rows) { ?><p class="text-muted small">مفيش بوستات نزلت آخر 45 يوم</p><?php } ?>
-          <?php foreach ($rt_rows as $rp) { $asp = dse_kpi_aspects($rp['type']); ?>
+          <?php foreach ($rt_rows as $rp) { $asp = dse_rating_aspects($rp['type']); ?>
             <div style="border-bottom:1px solid #f1f1f1;padding:6px 0" class="small">
               <?= ['design' => '🎨', 'youtube' => '📺', 'podcast' => '🎙'][$rp['type']] ?? '🎬'; ?> <a href="<?= html_escape($rp['post_url']); ?>" target="_blank"><?= dse_day($rp['published_at']); ?></a>
               <?php if ($rp['ratings']) { foreach ($asp as $ak => $al) { $rr = $rp['ratings'][$ak] ?? null; ?>

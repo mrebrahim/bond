@@ -470,3 +470,13 @@ function dse_specialty_label($key, $other = null)
     }
     return dse_specialties()[$key] ?? $key;
 }
+
+
+/** جوانب تقييم العميل للبوست */
+function dse_rating_aspects($post_type = 'reel')
+{
+    if ($post_type === 'design') {
+        return ['edit' => 'التصميم', 'content' => 'الفكرة والكلام'];
+    }
+    return ['shoot' => 'التصوير', 'edit' => 'المونتاج', 'content' => 'الفكرة والسكربت'];
+}

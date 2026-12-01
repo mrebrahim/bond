@@ -5,7 +5,7 @@ defined('BASEPATH') or exit('No direct script access allowed');
 /*
 Module Name: Digital Solution — الاستوديو والباقات
 Description: رصيد الباقات، حجز الاستوديو، السكربتات والنشر، جروبات واتساب العملاء (Evolution API)، وتنبيه العميل اللي مابيصوّرش.
-Version: 2.0.0
+Version: 2.0.1
 Requires at least: 3.0.*
 Author: Digital Solution
 */
@@ -15,7 +15,6 @@ define('DSE_STUDIO_MODULE_NAME', 'dse_studio');
 $CI = &get_instance();
 require_once __DIR__ . '/helpers/dse_studio_setup.php';
 $CI->load->helper(DSE_STUDIO_MODULE_NAME . '/dse_studio');
-$CI->load->helper(DSE_STUDIO_MODULE_NAME . '/dse_kpi');
 
 register_activation_hook(DSE_STUDIO_MODULE_NAME, 'dse_studio_activation_hook');
 register_language_files(DSE_STUDIO_MODULE_NAME, [DSE_STUDIO_MODULE_NAME]);
@@ -34,15 +33,6 @@ function dse_studio_activation_hook()
 function dse_studio_admin_init()
 {
     $CI = &get_instance();
-    // الـ KPI بتاعي — لكل موظف ليه دور (لو الإعداد مفتوح)
-    if (!is_admin() && get_option('dse_kpi_staff_view') === '1') {
-        $roles = json_decode((string) get_option('dse_kpi_roles'), true) ?: [];
-        if (isset($roles[(string) get_staff_user_id()])) {
-            $CI->app_menu->add_sidebar_menu_item('dse-kpi-mine', [
-                'name' => _l('dse_menu_kpi_mine'), 'href' => admin_url('dse_studio/kpi_staff/' . get_staff_user_id()), 'position' => 7, 'icon' => 'fa fa-line-chart',
-            ]);
-        }
-    }
 
     register_staff_capabilities(DSE_STUDIO_MODULE_NAME, [
         'capabilities' => [
@@ -85,7 +75,6 @@ function dse_studio_admin_init()
             ['dse-studio-outbox', 'dse_menu_outbox', 'dse_studio/outbox', 4],
         ];
         if (is_admin()) {
-            $children[] = ['dse-studio-kpi', 'dse_menu_kpi', 'dse_studio/kpi', 0];
             $children[] = ['dse-studio-finance', 'dse_menu_finance', 'dse_studio/finance', 0];
             $children[] = ['dse-studio-messages', 'dse_menu_messages', 'dse_studio/messages', 5];
             $children[] = ['dse-studio-settings', 'dse_menu_settings', 'dse_studio/settings', 6];
@@ -128,14 +117,6 @@ function dse_studio_cron()
         log_message('error', 'dse_studio outbox: ' . $e->getMessage());
     }
 
-    try { // KPI: الميعاد الأصلي لكل تاسك (عشان الترحيل يتحسب) — كل مرة
-        $CI->load->model(DSE_STUDIO_MODULE_NAME . '/dse_kpi_model');
-        $CI->dse_kpi_model->studio = $CI->dse_studio_model;
-        $CI->dse_kpi_model->track_tasks();
-    } catch (Exception $e) {
-        log_message('error', 'dse_studio kpi tasks: ' . $e->getMessage());
-    }
-
     if (get_option('dse_last_daily_run') === date('Y-m-d')) {
         return;
     }
@@ -145,40 +126,16 @@ function dse_studio_cron()
         $new = array_merge($CI->dse_studio_model->check_inactive_clients(), $CI->dse_studio_model->check_all_payments(), $CI->dse_studio_model->check_renewals(),
             $CI->dse_studio_model->check_content_runway(), $CI->dse_studio_model->check_packages_ending(),
             $CI->dse_studio_model->check_installments());
-        $new = array_merge($new, $CI->dse_kpi_model->check_missing_ratings($CI->dse_studio_model)); // العميل ماقيّمش ← مارينا تكلمه
+        $CI->load->model(DSE_STUDIO_MODULE_NAME . '/dse_ratings_model');
+        $new = array_merge($new, $CI->dse_ratings_model->check_missing_ratings($CI->dse_studio_model)); // العميل ماقيّمش ← مارينا تكلمه
         if ($new) {
             dse_studio_notify_staff($new);
         }
     } catch (Exception $e) {
         log_message('error', 'dse_studio daily: ' . $e->getMessage());
     }
-    try {
-        // أول الشهر: نتيجة الشهر اللي فات بتتقفل
-        $CI->dse_kpi_model->snapshot_month(date('Y-m', strtotime(date('Y-m-01') . ' -1 month')));
-        // التقرير الأسبوعي (الأحد)
-        if ((int) date('w') === 0 && get_option('dse_kpi_last_report') !== date('Y-m-d')) {
-            update_option('dse_kpi_last_report', date('Y-m-d'));
-            dse_studio_kpi_report();
-        }
-    } catch (Exception $e) {
-        log_message('error', 'dse_studio kpi: ' . $e->getMessage());
-    }
 }
 
-/** التقرير الأسبوعي للـ KPI بالإيميل */
-function dse_studio_kpi_report()
-{
-    $CI = &get_instance();
-    $CI->load->model('emails_model');
-    $ids = array_filter(array_map('intval', preg_split('/[\s,;]+/', (string) get_option('dse_kpi_report_ids'))));
-    $where = $ids ? 'staffid IN (' . implode(',', $ids) . ')' : 'admin = 1';
-    $html  = $CI->dse_kpi_model->weekly_report_html(date('Y-m'));
-    foreach ($CI->db->query('SELECT email FROM ' . db_prefix() . 'staff WHERE active = 1 AND ' . $where)->result_array() as $s) {
-        if (method_exists($CI->emails_model, 'send_simple_email')) {
-            $CI->emails_model->send_simple_email($s['email'], '📊 KPI الموظفين — الأسبوع ده', $html);
-        }
-    }
-}
 
 /**
  * إشعار جوه Perfex (الجرس) + إيميل للموظفين المسؤولين عن نوع التنبيه:

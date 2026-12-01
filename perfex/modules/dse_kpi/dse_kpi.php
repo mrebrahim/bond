@@ -1,0 +1,94 @@
+<?php
+
+defined('BASEPATH') or exit('No direct script access allowed');
+
+/*
+Module Name: Digital Solution — KPI الموظفين
+Description: KPI أوتوماتيك لكل موظف من تاسكات Perfex (بالميعاد الأصلي والترحيل) وتقييم العملاء والـ CRM وبلاجين الاستوديو — مع سبب كل خصم وتقييم مدير بتعليق.
+Version: 1.0.0
+Requires at least: 3.0.*
+Author: Digital Solution
+*/
+
+define('DSE_KPI_MODULE_NAME', 'dse_kpi');
+
+$CI = &get_instance();
+require_once __DIR__ . '/helpers/dse_kpi_setup.php';
+require_once __DIR__ . '/helpers/dse_kpi_helper.php';
+
+register_activation_hook(DSE_KPI_MODULE_NAME, 'dse_kpi_activation_hook');
+register_language_files(DSE_KPI_MODULE_NAME, [DSE_KPI_MODULE_NAME]);
+register_cron_task('dse_kpi_cron');
+hooks()->add_action('admin_init', 'dse_kpi_admin_init');
+
+function dse_kpi_activation_hook()
+{
+    require_once __DIR__ . '/install.php';
+}
+
+function dse_kpi_admin_init()
+{
+    $CI = &get_instance();
+    if (is_admin()) {
+        $CI->app_menu->add_sidebar_menu_item('dse-kpi', [
+            'name' => '📊 ' . _l('dse_kpi'), 'href' => admin_url('dse_kpi'), 'position' => 7, 'icon' => 'fa fa-line-chart',
+        ]);
+        return;
+    }
+    // الـ KPI بتاعي — لكل موظف ليه دور (لو الإعداد مفتوح)
+    if (get_option('dse_kpi_staff_view') === '1') {
+        $roles = json_decode((string) get_option('dse_kpi_roles'), true) ?: [];
+        if (isset($roles[(string) get_staff_user_id()])) {
+            $CI->app_menu->add_sidebar_menu_item('dse-kpi-mine', [
+                'name' => _l('dse_kpi_menu_mine'), 'href' => admin_url('dse_kpi/staff/' . get_staff_user_id()), 'position' => 7, 'icon' => 'fa fa-line-chart',
+            ]);
+        }
+    }
+}
+
+/** موديل الـ KPI ومعاه موديل الاستوديو (لو البلاجين بتاعته شغالة) — لمواعيد التنزيل والأقساط */
+function dse_kpi_model()
+{
+    $CI = &get_instance();
+    dse_kpi_ensure_schema();
+    $CI->load->model(DSE_KPI_MODULE_NAME . '/dse_kpi_model');
+    if (!$CI->dse_kpi_model->studio && defined('DSE_STUDIO_MODULE_NAME') && is_file(module_dir_path('dse_studio', 'models/Dse_studio_model.php'))) {
+        $CI->load->model('dse_studio/dse_studio_model');
+        $CI->dse_kpi_model->studio = $CI->dse_studio_model;
+    }
+    return $CI->dse_kpi_model;
+}
+
+/** كل مرة: الميعاد الأصلي للتاسكات · مرة في اليوم: قفل الشهر اللي فات · الأحد: التقرير بالإيميل */
+function dse_kpi_cron()
+{
+    try {
+        $k = dse_kpi_model();
+        $k->track_tasks();
+        if (get_option('dse_kpi_last_daily') === date('Y-m-d')) {
+            return;
+        }
+        update_option('dse_kpi_last_daily', date('Y-m-d'));
+        $k->snapshot_month(date('Y-m', strtotime(date('Y-m-01') . ' -1 month')));
+        if ((int) date('w') === 0 && get_option('dse_kpi_last_report') !== date('Y-m-d')) {
+            update_option('dse_kpi_last_report', date('Y-m-d'));
+            dse_kpi_send_report($k);
+        }
+    } catch (Exception $e) {
+        log_message('error', 'dse_kpi: ' . $e->getMessage());
+    }
+}
+
+function dse_kpi_send_report($k)
+{
+    $CI = &get_instance();
+    $CI->load->model('emails_model');
+    $ids   = array_filter(array_map('intval', preg_split('/[\s,;]+/', (string) get_option('dse_kpi_report_ids'))));
+    $where = $ids ? 'staffid IN (' . implode(',', $ids) . ')' : 'admin = 1';
+    $html  = $k->weekly_report_html(date('Y-m'));
+    foreach ($CI->db->query('SELECT email FROM ' . db_prefix() . 'staff WHERE active = 1 AND ' . $where)->result_array() as $s) {
+        if (method_exists($CI->emails_model, 'send_simple_email')) {
+            $CI->emails_model->send_simple_email($s['email'], '📊 KPI الموظفين — الأسبوع ده', $html);
+        }
+    }
+}

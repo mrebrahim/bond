@@ -16,18 +16,18 @@
         <a class="btn btn-default btn-sm" href="?month=<?= $prev; ?>">→ <?= $prev; ?></a>
         <a class="btn btn-default btn-sm" href="?month=<?= date('Y-m'); ?>">الشهر ده</a>
         <a class="btn btn-default btn-sm" href="?month=<?= $next; ?>"><?= $next; ?> ←</a>
-        <a class="btn btn-default btn-sm" href="<?= admin_url('dse_studio/kpi_settings'); ?>">⚙️ الأدوار والأوزان</a>
+        <a class="btn btn-default btn-sm" href="<?= admin_url('dse_kpi/settings'); ?>">⚙️ الأدوار والأوزان</a>
       </div>
     </div>
     <p class="text-muted" style="margin:8px 0 0">كل الأرقام بتتحسب من السيستم: تاسكات Perfex بميعادها الأصلي · تقييم العملاء · الـ CRM · الاستوديو. المؤشر اللي مالوش داتا مبيدخلش في الحساب. تقييم المدير بس هو اليدوي (بتعليق).</p>
   </div></div>
 
   <?php if (!$rows) { ?>
-    <div class="alert alert-warning">مفيش موظفين ليهم أدوار — حدد دور كل موظف من <a href="<?= admin_url('dse_studio/kpi_settings'); ?>">إعدادات الـ KPI</a>.</div>
+    <div class="alert alert-warning">مفيش موظفين ليهم أدوار — حدد دور كل موظف من <a href="<?= admin_url('dse_kpi/settings'); ?>">إعدادات الـ KPI</a>.</div>
   <?php } ?>
   <div class="grid">
     <?php foreach ($rows as $r) { $c = dse_kpi_color($r['total']); $missing_manual = 0; foreach ($r['metrics'] as $m) { if ($m['manual'] && $m['score'] === null) { $missing_manual++; } } ?>
-      <a class="card" href="<?= admin_url('dse_studio/kpi_staff/' . (int) $r['staff_id'] . '?month=' . $month); ?>" style="color:inherit;text-decoration:none">
+      <a class="card" href="<?= admin_url('dse_kpi/staff/' . (int) $r['staff_id'] . '?month=' . $month); ?>" style="color:inherit;text-decoration:none">
         <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
           <div><b><?= html_escape($r['name']); ?></b><div class="small text-muted"><?= html_escape($r['role_label']); ?><?= !empty($r['frozen']) ? ' · 🔒 مقفول' : ''; ?></div></div>
           <div style="text-align:left"><div class="big" style="color:<?= $c; ?>"><?= $r['total'] === null ? '—' : $r['total'] . '%'; ?></div><span class="label label-<?= $r['tier'][2]; ?>"><?= $r['tier'][1]; ?></span></div>
@@ -43,7 +43,7 @@
 
   <?php if ($past && $rows && empty($rows[0]['frozen'])) { ?>
     <div class="panel_s mtop15"><div class="panel-body">
-      <?= form_open(admin_url('dse_studio/kpi_snapshot'), ['onsubmit' => "return confirm('بعد القفل الأرقام مبتتغيرش (حتى لو اتسجل تقييم متأخر). تقفل؟')"]); ?>
+      <?= form_open(admin_url('dse_kpi/snapshot'), ['onsubmit' => "return confirm('بعد القفل الأرقام مبتتغيرش (حتى لو اتسجل تقييم متأخر). تقفل؟')"]); ?>
         <input type="hidden" name="month" value="<?= html_escape($month); ?>">
         <button class="btn btn-default btn-sm">🔒 اقفل شهر <?= html_escape($month); ?> دلوقتي</button>
         <span class="small text-muted">— السيستم بيقفله لوحده أول الشهر اللي بعده</span>

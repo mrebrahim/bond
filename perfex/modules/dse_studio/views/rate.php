@@ -29,7 +29,7 @@ a{color:var(--brand)}
   <h1>اللينك ده مش شغال</h1>
   <p class="muted">ممكن يكون اتنسخ ناقص. ابعتلنا على الجروب وهنظبطه.</p>
 <?php } else {
-    $aspects = dse_kpi_aspects($post['type']);
+    $aspects = dse_rating_aspects($post['type']);
     $have    = [];
     foreach ($post['ratings'] as $r) { $have[$r['aspect']] = (int) $r['score']; }
     $note    = $post['ratings'][0]['note'] ?? '';

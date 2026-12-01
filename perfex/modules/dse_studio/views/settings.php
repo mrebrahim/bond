@@ -24,7 +24,10 @@
             <div class="form-group"><label>لو الواتساب وقف ورجع: أقل وقت بين كل رسالة والتانية (دقايق)</label><input type="number" min="5" name="dse_wa_gap_minutes" value="<?= $o('dse_wa_gap_minutes') !== '' ? $o('dse_wa_gap_minutes') : 30; ?>" class="form-control"></div>
             <div class="form-group"><label>مين يوصله تنبيه "الواتساب وقف" (أرقام الموظفين — فاضي = كل الأدمنز)</label><input name="dse_wa_alert_staff_ids" value="<?= $o('dse_wa_alert_staff_ids'); ?>" class="form-control" dir="ltr"></div>
             <div class="form-group"><label>أرقام الفريق اللي بتتضاف لأي جروب عميل (مفصولة بفاصلة)</label><input name="dse_wa_team_numbers" value="<?= $o('dse_wa_team_numbers'); ?>" class="form-control" dir="ltr"></div>
-            <div class="form-group"><label>لينك التقييم ({client_code} و {post_id} بيتبدلوا)</label><input name="dse_feedback_url" value="<?= $o('dse_feedback_url'); ?>" class="form-control" dir="ltr"></div>
+            <div class="form-group"><label>لينك التقييم في رسالة "البوست نزل"</label>
+              <select name="dse_kpi_internal_rating" class="form-control"><option value="1" <?= get_option('dse_kpi_internal_rating') !== '0' ? 'selected' : ''; ?>>من السيستم — نجوم للتصوير والمونتاج والفكرة (بلاجين الـ KPI بتحسبه)</option><option value="0" <?= get_option('dse_kpi_internal_rating') === '0' ? 'selected' : ''; ?>>جوجل فورم (اللي تحت)</option></select></div>
+            <div class="form-group"><label>جوجل فورم ({client_code} و {post_id} بيتبدلوا)</label><input name="dse_feedback_url" value="<?= $o('dse_feedback_url'); ?>" class="form-control" dir="ltr"></div>
+            <div class="form-group"><label>مين يتابع العملاء اللي ماقيّموش بعد 3 أيام (أرقام الموظفين)</label><input name="dse_kpi_rating_followup_ids" value="<?= $o('dse_kpi_rating_followup_ids'); ?>" class="form-control" dir="ltr"></div>
             <div class="form-group"><label>نص قواعد التعامل</label><textarea name="dse_rules_text" rows="8" class="form-control"><?= $o('dse_rules_text'); ?></textarea></div>
 
             <h5 class="bold mtop20">الحجز والخصم</h5>

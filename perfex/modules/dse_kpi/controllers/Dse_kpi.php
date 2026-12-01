@@ -1,0 +1,112 @@
+<?php
+
+defined('BASEPATH') or exit('No direct script access allowed');
+
+class Dse_kpi extends AdminController
+{
+    /** @var Dse_kpi_model */
+    private $k;
+
+    public function __construct()
+    {
+        parent::__construct();
+        $this->k = dse_kpi_model();
+    }
+
+    private function month()
+    {
+        $m = (string) $this->input->get('month');
+        return preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $m) ? $m : date('Y-m');
+    }
+
+    /** لوحة كل الموظفين — للأدمن */
+    public function index()
+    {
+        if (!is_admin()) {
+            if (get_option('dse_kpi_staff_view') === '1') {
+                redirect(admin_url('dse_kpi/staff/' . get_staff_user_id()));
+            }
+            access_denied(DSE_KPI_MODULE_NAME);
+        }
+        $month = $this->month();
+        $this->load->view('index', ['title' => _l('dse_kpi'), 'month' => $month, 'rows' => $this->k->overview($month), 'roles' => $this->k->staff_roles()]);
+    }
+
+    /** كارت موظف: كل مؤشر ودرجته وليه اتخصم — الموظف يشوف بتاعه بس */
+    public function staff($sid)
+    {
+        $sid = (int) $sid;
+        if (!is_admin() && ($sid !== (int) get_staff_user_id() || get_option('dse_kpi_staff_view') !== '1')) {
+            access_denied(DSE_KPI_MODULE_NAME);
+        }
+        $month = $this->month();
+        $r     = $this->k->result_for($sid, $month);
+        if (!$r['role']) {
+            set_alert('warning', 'الموظف ده مالوش دور في الـ KPI — حدده من الإعدادات');
+            redirect(admin_url(is_admin() ? 'dse_kpi/settings' : 'dashboard'));
+        }
+        $this->load->view('staff', ['title' => 'KPI — ' . $r['name'], 'month' => $month, 'r' => $r, 'history' => $this->k->history($sid, $month)]);
+    }
+
+    /** تقييم المدير / checklist الـ HR (بتعليق إجباري) */
+    public function manual($sid)
+    {
+        if (!is_admin()) {
+            access_denied(DSE_KPI_MODULE_NAME);
+        }
+        $month = (string) $this->input->post('month');
+        try {
+            $this->k->save_manual((int) $sid, $month, (string) $this->input->post('item'), $this->input->post('score'), $this->input->post('comment'));
+            set_alert('success', 'التقييم اتسجل');
+        } catch (Exception $e) {
+            set_alert('danger', $e->getMessage());
+        }
+        redirect(admin_url('dse_kpi/staff/' . (int) $sid . '?month=' . rawurlencode($month)));
+    }
+
+    public function settings()
+    {
+        if (!is_admin()) {
+            access_denied(DSE_KPI_MODULE_NAME);
+        }
+        if ($this->input->post()) {
+            try {
+                $this->k->save_roles((array) $this->input->post('role'));
+                $this->k->save_weights((array) $this->input->post('w'));
+                foreach (['dse_kpi_tiers', 'dse_kpi_weekend', 'dse_kpi_morning_hour', 'dse_kpi_report_ids'] as $o) {
+                    if ($this->input->post($o) !== null) {
+                        update_option($o, trim((string) $this->input->post($o)));
+                    }
+                }
+                update_option('dse_kpi_staff_view', $this->input->post('dse_kpi_staff_view') === '1' ? '1' : '0');
+                set_alert('success', 'إعدادات الـ KPI اتحفظت');
+            } catch (Exception $e) {
+                set_alert('danger', $e->getMessage());
+            }
+            redirect(admin_url('dse_kpi/settings'));
+        }
+        $roles = array_keys(dse_kpi_roles());
+        $this->load->view('settings', [
+            'title'   => 'إعدادات الـ KPI',
+            'staff'   => $this->db->query('SELECT staffid, firstname, lastname FROM ' . db_prefix() . 'staff WHERE active = 1 ORDER BY firstname')->result_array(),
+            'roles'   => json_decode((string) get_option('dse_kpi_roles'), true) ?: [],
+            'weights' => array_combine($roles, array_map(function ($r) { return $this->k->weights($r); }, $roles)),
+        ]);
+    }
+
+    /** اقفل شهر فات بإيدك (الكرون بيقفله لوحده أول الشهر) */
+    public function snapshot()
+    {
+        if (!is_admin()) {
+            access_denied(DSE_KPI_MODULE_NAME);
+        }
+        $month = (string) $this->input->post('month');
+        try {
+            $n = $this->k->snapshot_month($month);
+            set_alert('success', $n ? 'شهر ' . $month . ' اتقفل لـ ' . $n . ' موظف' : 'الشهر ده مقفول خلاص');
+        } catch (Exception $e) {
+            set_alert('danger', $e->getMessage());
+        }
+        redirect(admin_url('dse_kpi?month=' . rawurlencode($month)));
+    }
+}
