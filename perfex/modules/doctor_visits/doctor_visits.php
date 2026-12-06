@@ -5,7 +5,7 @@ defined('BASEPATH') or exit('No direct script access allowed');
 /*
 Module Name: Doctor Visits Tracker — زيارات الدكاترة
 Description: تسجيل زيارات العيادات من الموبايل في أقل من 30 ثانية، سلم المراحل، قيمة كل زيارة، الحافز والـ XP، الـ QR والواتساب، والتقارير.
-Version: 1.5.0
+Version: 1.6.0
 Requires at least: 3.0.*
 Author: Digital Solution
 */
@@ -107,9 +107,42 @@ function doctor_visits_lead_is_doctor($lead_id)
     return (bool) $CI->db->query('SELECT lead_id FROM `' . db_prefix() . 'dv_doctor_meta` WHERE lead_id = ?', [(int) $lead_id])->row_array();
 }
 
+/** كل يوم الساعة 9 الصبح (من الإعدادات): إيميل بمقابلات النهارده وبكرة */
+function doctor_visits_meeting_reminder()
+{
+    $hour = (int) (dv_setting('meeting_reminder_hour') ?: 9);
+    if ((int) date('G') < $hour || get_option('dv_last_meeting_mail') === date('Y-m-d')) {
+        return;
+    }
+    update_option('dv_last_meeting_mail', date('Y-m-d'));
+    $emails = array_filter(array_map('trim', preg_split('/[\s,;]+/', (string) (dv_setting('meeting_reminder_emails') ?? 'ibrahim@digitalsolutionegy.com'))), function ($e) { return filter_var($e, FILTER_VALIDATE_EMAIL); });
+    if (!$emails) {
+        return;
+    }
+    $CI = &get_instance();
+    try {
+        $CI->load->model(DOCTOR_VISITS_MODULE_NAME . '/dv_model');
+        $CI->dv_model->system = true;
+        $r = $CI->dv_model->meeting_reminder();
+        $CI->dv_model->system = false;
+        if (!$r) {
+            return;
+        }
+        $CI->load->model('emails_model');
+        foreach ($emails as $e) {
+            if (method_exists($CI->emails_model, 'send_simple_email')) {
+                $CI->emails_model->send_simple_email($e, $r['subject'], $r['html']);
+            }
+        }
+    } catch (Exception $e) {
+        log_message('error', 'doctor_visits meeting reminder: ' . $e->getMessage());
+    }
+}
+
 /** مرة في اليوم: إشعار لكل مندوب بعدد متابعاته (المهام والقايمة بيسحبهم n8n من الـ API) */
 function doctor_visits_cron()
 {
+    doctor_visits_meeting_reminder();
     if (get_option('dv_last_daily') === date('Y-m-d')) {
         return;
     }

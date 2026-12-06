@@ -1687,4 +1687,48 @@ class Dv_model extends App_Model
             'visits_per_close' => $this->visits_per_close($staff),
         ];
     }
+
+    /** المقابلات اللي ميعادها بين تاريخين (الدكتور مش Won ومش Lost) */
+    public function meetings_between($from, $to)
+    {
+        $p = db_prefix();
+        return $this->db->query('SELECT m.lead_id, m.meeting_at, m.stage, m.specialty, m.floor, m.phones, m.assigned_staff_id, l.name, l.phonenumber, b.name AS building,
+                s.firstname, s.lastname, s.email AS staff_email
+              FROM `' . $p . 'dv_doctor_meta` m JOIN `' . $p . 'leads` l ON l.id = m.lead_id
+              LEFT JOIN `' . $p . 'dv_buildings` b ON b.id = m.building_id LEFT JOIN `' . $p . 'staff` s ON s.staffid = m.assigned_staff_id
+             WHERE m.meeting_at BETWEEN ? AND ? AND (m.lost_reason IS NULL OR m.lost_reason = \'\') AND m.stage < 9 ORDER BY m.meeting_at', [$from, $to])->result_array();
+    }
+
+    /**
+     * إيميل الصبح: مقابلات النهارده (ولو فيه: بكرة كمان عشان تتجهز).
+     * بيرجع null لو مفيش مقابلات النهارده ولا بكرة · وإلا ['subject','html','today','tomorrow']
+     */
+    public function meeting_reminder()
+    {
+        $day      = date('Y-m-d', $this->t());
+        $next     = date('Y-m-d', $this->t() + 86400);
+        $today    = $this->meetings_between($day . ' 00:00:00', $day . ' 23:59:59');
+        $tomorrow = $this->meetings_between($next . ' 00:00:00', $next . ' 23:59:59');
+        if (!$today && !$tomorrow) {
+            return null;
+        }
+        $base = function_exists('admin_url') ? admin_url('doctor_visits/doctor/') : '';
+        $li   = function ($m) use ($base) {
+            $phone = $m['phonenumber'] ?: $m['phones'];
+            return '<li style="margin-bottom:6px"><b>' . date('g:i', strtotime($m['meeting_at'])) . (date('H', strtotime($m['meeting_at'])) < 12 ? ' ص' : ' م') . '</b> — '
+                . '<a href="' . $base . (int) $m['lead_id'] . '">' . html_escape($m['name']) . '</a>'
+                . ($m['specialty'] ? ' · ' . html_escape($m['specialty']) : '')
+                . ($m['building'] ? ' · ' . html_escape($m['building']) . ($m['floor'] !== null && $m['floor'] !== '' ? ' الدور ' . html_escape($m['floor']) : '') : '')
+                . ($phone ? ' · <span dir="ltr">' . html_escape($phone) . '</span>' : '')
+                . ($m['firstname'] ? ' · المندوب: ' . html_escape(trim($m['firstname'] . ' ' . $m['lastname'])) : '') . '</li>';
+        };
+        $html = '<div dir="rtl" style="font-family:Tahoma,Arial;line-height:1.7">'
+            . ($today ? '<h3 style="margin:0 0 6px">📅 عندك ' . count($today) . ' مقابلة النهارده (' . date('d/m', strtotime($day)) . ')</h3><ul style="margin:0 0 12px">' . implode('', array_map($li, $today)) . '</ul>'
+                : '<p style="margin:0 0 8px">مفيش مقابلات النهارده.</p>')
+            . ($tomorrow ? '<p style="margin:8px 0 2px;color:#475569"><b>🗓 بكرة (' . date('d/m', strtotime($next)) . ') — ' . count($tomorrow) . ' مقابلة:</b></p><ul style="margin:0;color:#475569">' . implode('', array_map($li, $tomorrow)) . '</ul>' : '')
+            . '<p style="margin-top:12px;color:#64748b;font-size:13px">ابعت للدكتور تأكيد الميعاد على الواتساب (قالب "تأكيد الميعاد") قبلها بساعتين.</p></div>';
+        $subject = $today ? '📅 ' . count($today) . ' مقابلة النهارده — أولها الساعة ' . date('g:i', strtotime($today[0]['meeting_at'])) . (date('H', strtotime($today[0]['meeting_at'])) < 12 ? ' ص' : ' م')
+            : '🗓 ' . count($tomorrow) . ' مقابلة بكرة';
+        return ['subject' => $subject, 'html' => $html, 'today' => count($today), 'tomorrow' => count($tomorrow)];
+    }
 }

@@ -415,7 +415,8 @@ class Doctor_visits extends AdminController
         }
         if ($this->input->post('save_settings')) {
             $editable = ['monthly_target', 'avg_deal_value', 'sprint_price', 'path_stalled_days', 'default_visits_per_close', 'default_touches_to_win', 'off_days', 'min_daily_for_streak',
-                'cold_start_min_wins', 'quest_hour', 'qr_whatsapp_number', 'api_rate_limit', 'xp_rules', 'level_thresholds', 'level_names', 'level_rewards'];
+                'cold_start_min_wins', 'quest_hour', 'qr_whatsapp_number', 'api_rate_limit', 'xp_rules', 'level_thresholds', 'level_names', 'level_rewards',
+                'meeting_reminder_emails', 'meeting_reminder_hour'];
             try {
                 foreach ($editable as $k) {
                     $v = $this->input->post($k, false);

@@ -19,8 +19,8 @@ $token = $val['api_token'] ?? '';
         <h5 class="bold"><?= _l('dv_edit_settings'); ?></h5>
         <?= form_open(admin_url('doctor_visits/settings')); ?>
           <input type="hidden" name="save_settings" value="1">
-          <?php foreach (['monthly_target', 'avg_deal_value', 'default_visits_per_close', 'default_touches_to_win', 'min_daily_for_streak', 'cold_start_min_wins', 'off_days', 'quest_hour', 'qr_whatsapp_number', 'api_rate_limit', 'sprint_price', 'path_stalled_days'] as $k) { ?>
-            <label class="dv-muted" style="display:block;margin:6px 0 2px" dir="ltr"><?= $k; ?></label>
+          <?php foreach (['monthly_target', 'avg_deal_value', 'default_visits_per_close', 'default_touches_to_win', 'min_daily_for_streak', 'cold_start_min_wins', 'off_days', 'quest_hour', 'qr_whatsapp_number', 'api_rate_limit', 'sprint_price', 'path_stalled_days', 'meeting_reminder_emails', 'meeting_reminder_hour'] as $k) { ?>
+            <label class="dv-muted" style="display:block;margin:6px 0 2px" dir="ltr"><?= $k; ?><?= ['meeting_reminder_emails' => ' — إيميل تذكير المقابلات (أكتر من واحد بفاصلة)', 'meeting_reminder_hour' => ' — الساعة اللي بيتبعت فيها'][$k] ?? ''; ?></label>
             <input name="<?= $k; ?>" value="<?= html_escape($val[$k] ?? ''); ?>" class="dv-in" dir="ltr">
           <?php } ?>
           <?php foreach (['xp_rules', 'level_thresholds', 'level_names', 'level_rewards'] as $k) { ?>

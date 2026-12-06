@@ -11,7 +11,7 @@ defined('BASEPATH') or exit('No direct script access allowed');
 require_once __DIR__ . '/dv_path_setup.php';
 
 if (!defined('DV_SCHEMA_VERSION')) {
-    define('DV_SCHEMA_VERSION', '4'); // زوّدها مع أي جدول أو عمود جديد
+    define('DV_SCHEMA_VERSION', '5'); // زوّدها مع أي جدول أو عمود جديد
 }
 
 if (!function_exists('dv_schema')) {
@@ -297,6 +297,8 @@ if (!function_exists('dv_default_settings')) {
             'avg_deal_value'           => '7500',
             'sprint_price'             => '',      // F9 ← {sprint_price} في السكريبتات
             'path_stalled_days'        => '3',     // F9: دكتور واقف في نفس الخطوة
+            'meeting_reminder_emails'  => 'ibrahim@digitalsolutionegy.com', // تذكير المقابلات كل يوم الصبح (أكتر من إيميل بفاصلة)
+            'meeting_reminder_hour'    => '9',     // الساعة اللي بيتبعت فيها
             'default_visits_per_close' => '25',
             'default_touches_to_win'   => '7',
             'off_days'                 => '5',     // أرقام أيام الأسبوع (0 = الأحد … 5 = الجمعة)

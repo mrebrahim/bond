@@ -797,5 +797,27 @@ test('Rate limit: أكتر من 60 طلب في الدقيقة ← 429', function
     update_option('dv_api_rl', '');
 });
 
+echo "\nتذكير المقابلات:\n";
+test('إيميل الصبح: مقابلات النهارده وبكرة (من غير Won ولا Lost) · مفيش مقابلات ← مفيش إيميل', function () use ($M) {
+    $b  = $M->save_building(['name' => 'برج المقابلات', 'cluster' => 'شبرا']);
+    $d1 = $M->quick_add(['name' => 'منى فؤاد', 'specialty' => 'جلدية', 'building_id' => $b, 'floor' => '5', 'phone' => '01011112222']);
+    $d2 = $M->quick_add(['name' => 'كريم حسن', 'specialty' => 'أسنان', 'building_id' => $b, 'floor' => '2', 'phone' => '01033334444']);
+    $d3 = $M->quick_add(['name' => 'سامي لطفي', 'specialty' => 'باطنة', 'building_id' => $b, 'floor' => '1', 'phone' => '01055556666']);
+    $GLOBALS['CI']->db->query('UPDATE tbldv_doctor_meta SET meeting_at = ? WHERE lead_id = ?', ['2027-01-10 18:30:00', $d1]);
+    $GLOBALS['CI']->db->query('UPDATE tbldv_doctor_meta SET meeting_at = ? WHERE lead_id = ?', ['2027-01-11 11:00:00', $d2]);
+    $GLOBALS['CI']->db->query("UPDATE tbldv_doctor_meta SET meeting_at = ?, lost_reason = 'price' WHERE lead_id = ?", ['2027-01-10 12:00:00', $d3]);
+    $M->fixed_time = strtotime('2027-01-10 09:00:00');
+    $r = $M->meeting_reminder();
+    ok($r && $r['today'] === 1 && $r['tomorrow'] === 1, json_encode($r, JSON_UNESCAPED_UNICODE));
+    ok(strpos($r['subject'], '1 مقابلة النهارده — أولها الساعة 6:30 م') !== false, $r['subject']);
+    ok(strpos($r['html'], 'منى فؤاد') !== false && strpos($r['html'], 'برج المقابلات الدور 5') !== false && strpos($r['html'], '201011112222') !== false && strpos($r['html'], 'كريم حسن') !== false && strpos($r['html'], 'سامي لطفي') === false, $r['html']);
+    $M->fixed_time = strtotime('2027-01-11 09:00:00');
+    $r2 = $M->meeting_reminder();
+    ok($r2['today'] === 1 && $r2['tomorrow'] === 0 && strpos($r2['subject'], 'أولها الساعة 11:00 ص') !== false, $r2['subject']);
+    $M->fixed_time = strtotime('2027-01-20 09:00:00');
+    ok($M->meeting_reminder() === null, 'مفيش مقابلات');
+    ok(dv_default_settings()['meeting_reminder_emails'] === 'ibrahim@digitalsolutionegy.com');
+});
+
 echo "\n$passed passed · $failed failed\n";
 exit($failed ? 1 : 0);
