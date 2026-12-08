@@ -58,6 +58,30 @@
   </div>
   <button class="btn btn-primary">احفظ</button>
   <?= form_close(); ?>
+
+  <?php $lg = json_decode((string) get_option('dse_kpi_report_log'), true); ?>
+  <div class="panel_s mtop20" id="emails"><div class="panel-body">
+    <h4 class="tw-font-semibold" style="margin-top:0">📧 الإيميلات</h4>
+    <ul class="small" style="padding-inline-start:18px">
+      <li><b>كارت كل موظف:</b> كل <b>أحد</b> من الساعة 9 الصبح ← لإيميل الموظف في Perfex (الموظفين اللي ليهم دور فوق).</li>
+      <li><b>لوحة كل الموظفين:</b> نفس الميعاد ← للأرقام اللي في "مين يوصله لوحة كل الموظفين".</li>
+      <li><b>"اسأل العملاء":</b> كل يوم شغل الساعة 9 ← لـ "مين يوصله إيميل الصبح" (لو فيه فيديوهات مستنية).</li>
+      <li>الإيميلات بتتبعت من الـ cron بتاع Perfex وبإعدادات الإيميل (SMTP) اللي في Setup ← Settings ← Email.</li>
+    </ul>
+    <?php if ($lg) { ?>
+      <div class="small" style="background:#f8fafc;border-radius:8px;padding:10px">
+        <b>آخر إرسال<?= !empty($lg['test']) ? ' (تجربة)' : ''; ?>:</b> <?= date('d/m/Y H:i', strtotime($lg['at'])); ?>
+        <?php if (!empty($lg['error'])) { ?><div class="text-danger">⛔ <?= html_escape($lg['error']); ?></div><?php } ?>
+        <?php if ($lg['sent']) { ?><div class="text-success">✅ اتبعت لـ: <?= html_escape(implode(' · ', $lg['sent'])); ?></div><?php } ?>
+        <?php foreach ($lg['failed'] as $n => $why) { ?><div class="text-danger">❌ <?= html_escape($n); ?>: <?= html_escape($why); ?></div><?php } ?>
+        <?php foreach ($lg['skipped'] as $n => $why) { ?><div class="text-warning">⚠️ <?= html_escape($n); ?>: <?= html_escape($why); ?></div><?php } ?>
+      </div>
+    <?php } else { ?><p class="small text-muted">لسه مفيش إيميلات اتبعتت.</p><?php } ?>
+    <div class="mtop10">
+      <?= form_open(admin_url('dse_kpi/send_now'), ['class' => 'inline-block']); ?><input type="hidden" name="test" value="1"><button class="btn btn-default btn-sm">✉️ ابعتلي أنا تجربة</button><?= form_close(); ?>
+      <?= form_open(admin_url('dse_kpi/send_now'), ['class' => 'inline-block', 'onsubmit' => "return confirm('تبعت كارت الـ KPI لكل الموظفين دلوقتي؟')"]); ?><button class="btn btn-primary btn-sm">📧 ابعت الكروت لكل الموظفين دلوقتي</button><?= form_close(); ?>
+    </div>
+  </div></div>
 </div></div>
 <?php init_tail(); ?>
 <script>

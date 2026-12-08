@@ -127,6 +127,19 @@ class Dse_kpi extends AdminController
         ]);
     }
 
+    /** ابعت كروت الـ KPI دلوقتي (للكل أو تجربة لإيميلي بس) */
+    public function send_now()
+    {
+        if (!is_admin()) {
+            access_denied(DSE_KPI_MODULE_NAME);
+        }
+        $me  = $this->db->query('SELECT email FROM ' . db_prefix() . 'staff WHERE staffid = ?', [get_staff_user_id()])->row_array();
+        $log = dse_kpi_send_report($this->k, $this->input->post('test') ? ($me['email'] ?? '') : null);
+        $msg = 'اتبعت ' . count($log['sent']) . ' إيميل' . ($log['failed'] ? ' · فشل ' . count($log['failed']) : '') . ($log['skipped'] ? ' · اتخطى ' . count($log['skipped']) : '') . ' — التفاصيل تحت في "📧 الإيميلات"';
+        set_alert($log['failed'] || !empty($log['error']) ? 'warning' : 'success', $msg);
+        redirect(admin_url('dse_kpi/settings#emails'));
+    }
+
     /** اقفل شهر فات بإيدك (الكرون بيقفله لوحده أول الشهر) */
     public function snapshot()
     {

@@ -1780,6 +1780,33 @@ test('شهر المرتبات من 26 لـ 25: الحدود · الشهر الح
     update_option('dse_kpi_month_start_day', '1');
 });
 
+test('إيميلات الـ KPI: كارت لكل موظف · لوحة الكل للمديرين · الـ SMTP لو رفض بيتسجل · اللي مالوش إيميل بيتخطى · تجربة لإيميلي بس', function () use ($db, $m) {
+    if (!function_exists('register_cron_task')) { function register_cron_task($f) {} }
+    if (!function_exists('register_activation_hook')) { function register_activation_hook($m, $f) {} }
+    if (!function_exists('register_language_files')) { function register_language_files($m, $f = []) {} }
+    if (!function_exists('hooks')) { function hooks() { return new class { function add_action($h, $f) {} }; } }
+    require_once __DIR__ . '/../modules/dse_kpi/dse_kpi.php';
+    $GLOBALS['mails'] = [];
+    $GLOBALS['CIStub']->emails_model = new class { public function send_simple_email($to, $sub, $html) { if ($to === 's8@x.com') { return false; } $GLOBALS['mails'][] = [$to, $sub, $html]; return true; } };
+    $db->query("UPDATE tblstaff SET email = '' WHERE staffid = 3");
+    update_option('dse_kpi_report_ids', '1');
+    $db->query("INSERT OR IGNORE INTO tblstaff (staffid, firstname, lastname, email, active, admin) VALUES (1, 'ibrahim', 'khalil', 'ibrahim@x.com', 1, 1)");
+    $k = new Dse_kpi_model(); $k->db = $db; $k->studio = $m; $k->fixed_time = strtotime('2028-03-20 10:00:00');
+    $log = dse_kpi_send_report($k);
+    $to = array_column($GLOBALS['mails'], 0);
+    ok(in_array('a@x.com', $to, true) && in_array('s16@x.com', $to, true) && in_array('ibrahim@x.com', $to, true), json_encode($to));
+    ok(isset($log['failed']['أندرو أيمن']) && strpos($log['failed']['أندرو أيمن'], 'SMTP') !== false, json_encode($log, JSON_UNESCAPED_UNICODE));
+    ok(isset($log['skipped']['ميلاد رياض']), 'مالوش إيميل');
+    $saved = json_decode(get_option('dse_kpi_report_log'), true);
+    ok(count($saved['sent']) === count($log['sent']) && $saved['sent'], 'السجل اتحفظ');
+    $card = array_values(array_filter($GLOBALS['mails'], function ($x) { return $x[0] === 'a@x.com'; }))[0];
+    ok(strpos($card[1], 'الـ KPI بتاعك') !== false && strpos($card[2], 'أندرو إسحاق') !== false, 'الكارت بتاعه هو');
+    $GLOBALS['mails'] = [];
+    $t = dse_kpi_send_report($k, 'ibrahim@x.com');
+    ok(count($GLOBALS['mails']) === 1 && $GLOBALS['mails'][0][0] === 'ibrahim@x.com' && $t['test'], 'التجربة لإيميلي بس');
+    $db->query("UPDATE tblstaff SET email = 's3@x.com' WHERE staffid = 3");
+});
+
 test('بلاجين الـ KPI لوحدها (من غير الاستوديو): التاسكات شغالة والمؤشرات التانية من غير داتا', function () {
     $d = new FakeDb();
     foreach (dse_kpi_schema() as $t => $def) { foreach (dse_kpi_create_sql($t, $def, 'tbl', 'sqlite') as $sql) { $d->pdo->exec(str_replace('`', '"', $sql)); } }
