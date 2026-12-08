@@ -5,7 +5,7 @@ defined('BASEPATH') or exit('No direct script access allowed');
 /*
 Module Name: Digital Solution — KPI الموظفين
 Description: KPI أوتوماتيك لكل موظف من تاسكات Perfex (بالميعاد الأصلي والترحيل) وتقييم العملاء والـ CRM وبلاجين الاستوديو — مع سبب كل خصم وتقييم مدير بتعليق.
-Version: 1.3.0
+Version: 1.4.0
 Requires at least: 3.0.*
 Author: Digital Solution
 */
@@ -92,6 +92,32 @@ function dse_kpi_cron()
         log_message('error', 'dse_kpi digest: ' . $e->getMessage());
     }
     try {
+        // قبل نهاية الشهر (يوم 23 و 25 لو الشهر من 26 لـ 25): تذكير بالتقييم اليدوي للي بيقيّموا
+        if ((int) date('G') >= 9 && get_option('dse_kpi_last_manual_reminder') !== date('Y-m-d')) {
+            $k     = dse_kpi_model();
+            $month = $k->period_of();
+            [, $end] = $k->range($month);
+            $left  = (int) round((strtotime($end) - strtotime(date('Y-m-d'))) / 86400);
+            $days  = array_map('intval', array_filter(explode(',', (string) (get_option('dse_kpi_manual_reminder_days') ?: '3,0')), 'strlen'));
+            if (in_array($left, $days, true)) {
+                update_option('dse_kpi_last_manual_reminder', date('Y-m-d'));
+                $r = $k->manual_reminder_html($month);
+                if ($r) {
+                    dse_kpi_mail_ids((string) (get_option('dse_kpi_manual_reminder_ids') ?: '1,2,3'), $r['subject'], $r['html'], 'dse_kpi/staff/');
+                }
+            }
+        }
+        // الشهر اتقفل ← كل موظف يوصله نتيجته النهائية (مرة واحدة)
+        $k    = dse_kpi_model();
+        $prev = date('Y-m', strtotime($k->period_of() . '-01 -1 month'));
+        if ((int) date('G') >= 9 && get_option('dse_kpi_final_sent') !== $prev && $k->is_frozen($prev)) {
+            update_option('dse_kpi_final_sent', $prev);
+            dse_kpi_send_report($k, null, $prev);
+        }
+    } catch (Throwable $e) {
+        log_message('error', 'dse_kpi manual/final: ' . $e->getMessage());
+    }
+    try {
         // الأحد من 9 الصبح: كل موظف يوصله كارته · والمديرين لوحة الكل
         if ((int) date('w') === 0 && (int) date('G') >= 9 && get_option('dse_kpi_last_report') !== date('Y-m-d')) {
             update_option('dse_kpi_last_report', date('Y-m-d'));
@@ -135,7 +161,7 @@ function dse_kpi_send_digest($k)
  * كارت كل موظف لإيميله + لوحة الكل للمديرين. $only_to = إيميل واحد (تجربة)
  * بيرجع ['sent' => [..], 'failed' => [اسم => السبب], 'skipped' => [اسم => السبب]] وبيتحفظ عشان يظهر في الإعدادات
  */
-function dse_kpi_send_report($k, $only_to = null)
+function dse_kpi_send_report($k, $only_to = null, $final_month = null)
 {
     $CI = &get_instance();
     $CI->load->model('emails_model');
@@ -145,7 +171,7 @@ function dse_kpi_send_report($k, $only_to = null)
         update_option('dse_kpi_report_log', json_encode($log, JSON_UNESCAPED_UNICODE));
         return $log;
     }
-    $month = $k->period_of();
+    $month = $final_month ?: $k->period_of();
     $send  = function ($to, $name, $subject, $html) use ($CI, &$log) {
         try {
             $ok = $CI->emails_model->send_simple_email($to, $subject, $html);
@@ -170,12 +196,12 @@ function dse_kpi_send_report($k, $only_to = null)
             continue;
         }
         try {
-            $html = $k->staff_card_html($sid, $month);
+            $html = $k->staff_card_html($sid, $month, (bool) $final_month);
         } catch (Throwable $e) {
             $log['failed'][$name] = 'حساب الكارت: ' . mb_substr($e->getMessage(), 0, 200);
             continue;
         }
-        $send($s['email'], $name, '📊 الـ KPI بتاعك — الأسبوع ده', $html);
+        $send($s['email'], $name, $final_month ? '🏁 نتيجة الـ KPI النهائية — شهر ' . $final_month : '📊 الـ KPI بتاعك — الأسبوع ده', $html);
     }
     // المديرين: لوحة كل الموظفين
     $ids   = array_filter(array_map('intval', preg_split('/[\s,;]+/', (string) get_option('dse_kpi_report_ids'))));
@@ -186,11 +212,35 @@ function dse_kpi_send_report($k, $only_to = null)
             if ($only_to && strcasecmp($only_to, $s['email']) !== 0) {
                 continue;
             }
-            $send($s['email'], trim($s['firstname'] . ' ' . $s['lastname']) . ' — لوحة الكل', '📊 KPI كل الموظفين — الأسبوع ده', $html);
+            $send($s['email'], trim($s['firstname'] . ' ' . $s['lastname']) . ' — لوحة الكل', $final_month ? '🏁 KPI كل الموظفين — نتيجة شهر ' . $final_month : '📊 KPI كل الموظفين — الأسبوع ده', $html);
         }
     } catch (Throwable $e) {
         $log['failed']['لوحة الكل'] = mb_substr($e->getMessage(), 0, 200);
     }
     update_option('dse_kpi_report_log', json_encode($log, JSON_UNESCAPED_UNICODE));
     return $log;
+}
+
+/** إيميل + جرس لأرقام موظفين */
+function dse_kpi_mail_ids($ids_csv, $subject, $html, $link = 'dse_kpi')
+{
+    $CI  = &get_instance();
+    $CI->load->model('emails_model');
+    $ids = array_filter(array_map('intval', preg_split('/[\s,;]+/', $ids_csv)));
+    if (!$ids) {
+        return;
+    }
+    $notified = [];
+    foreach ($CI->db->query('SELECT staffid, email FROM ' . db_prefix() . 'staff WHERE active = 1 AND staffid IN (' . implode(',', $ids) . ')')->result_array() as $s) {
+        if (method_exists($CI->emails_model, 'send_simple_email') && filter_var((string) $s['email'], FILTER_VALIDATE_EMAIL)) {
+            $CI->emails_model->send_simple_email($s['email'], $subject, $html);
+        }
+        if (function_exists('add_notification') && add_notification(['description' => 'dse_kpi_notification', 'touserid' => $s['staffid'], 'link' => rtrim($link, '/') === 'dse_kpi/staff' ? 'dse_kpi' : $link,
+            'additional_data' => serialize([$subject])])) {
+            $notified[] = $s['staffid'];
+        }
+    }
+    if ($notified && function_exists('pusher_trigger_notification')) {
+        pusher_trigger_notification($notified);
+    }
 }

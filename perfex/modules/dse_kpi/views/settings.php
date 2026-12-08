@@ -27,6 +27,8 @@
         <div class="form-group"><label>أيام الإجازة (0 الأحد · 5 الجمعة · 6 السبت)</label><input name="dse_kpi_weekend" value="<?= $o('dse_kpi_weekend', '5,6'); ?>" class="form-control" dir="ltr"></div>
         <div class="form-group"><label>المديرين: يشوفوا كل الموظفين ويسجّلوا تقييمات العملاء (أرقام الموظفين)</label><input name="dse_kpi_managers" value="<?= $o('dse_kpi_managers', '1,2,3,16'); ?>" class="form-control" dir="ltr"></div>
         <div class="form-group"><label>مين يوصله إيميل الصبح "اسأل العملاء عن الفيديوهات اللي نزلت امبارح" (أرقام الموظفين)</label><input name="dse_kpi_rating_ask_ids" value="<?= $o('dse_kpi_rating_ask_ids', '16'); ?>" class="form-control" dir="ltr"></div>
+        <div class="form-group"><label>مين يوصله تذكير "التقييم اليدوي" قبل ما الشهر يتقفل</label><input name="dse_kpi_manual_reminder_ids" value="<?= $o('dse_kpi_manual_reminder_ids', '1,2,3'); ?>" class="form-control" dir="ltr"></div>
+        <div class="form-group"><label>التذكير قبل نهاية الشهر بكام يوم (0 = آخر يوم)</label><input name="dse_kpi_manual_reminder_days" value="<?= $o('dse_kpi_manual_reminder_days', '3,0'); ?>" class="form-control" dir="ltr"></div>
         <div class="form-group"><label>مين يوصله لوحة كل الموظفين كل أحد (وكل موظف بيوصله الكارت بتاعه)</label><input name="dse_kpi_report_ids" value="<?= $o('dse_kpi_report_ids', '1'); ?>" class="form-control" dir="ltr"></div>
         <div class="form-group"><label>الموظف يشوف الـ KPI بتاعه؟</label>
           <select name="dse_kpi_staff_view" class="form-control"><option value="1" <?= get_option('dse_kpi_staff_view') === '1' ? 'selected' : ''; ?>>أيوه — كل واحد يشوف كارته بس</option><option value="0" <?= get_option('dse_kpi_staff_view') !== '1' ? 'selected' : ''; ?>>لأ — للأدمن بس</option></select></div>
@@ -65,6 +67,8 @@
     <ul class="small" style="padding-inline-start:18px">
       <li><b>كارت كل موظف:</b> كل <b>أحد</b> من الساعة 9 الصبح ← لإيميل الموظف في Perfex (الموظفين اللي ليهم دور فوق).</li>
       <li><b>لوحة كل الموظفين:</b> نفس الميعاد ← للأرقام اللي في "مين يوصله لوحة كل الموظفين".</li>
+      <li><b>تذكير التقييم اليدوي:</b> قبل نهاية الشهر بـ 3 أيام وآخر يوم الساعة 9 ← لمين في "تذكير التقييم اليدوي" (لو فيه حد لسه متقيّمش).</li>
+      <li><b>النتيجة النهائية:</b> أول ما الشهر يتقفل (يوم 26 الصبح) ← كل موظف نتيجته النهائية، والمديرين لوحة الكل.</li>
       <li><b>"اسأل العملاء":</b> كل يوم شغل الساعة 9 ← لـ "مين يوصله إيميل الصبح" (لو فيه فيديوهات مستنية).</li>
       <li>الإيميلات بتتبعت من الـ cron بتاع Perfex وبإعدادات الإيميل (SMTP) اللي في Setup ← Settings ← Email.</li>
     </ul>

@@ -1863,6 +1863,24 @@ test('إيميلات الـ KPI: كارت لكل موظف · لوحة الكل �
     $db->query("UPDATE tblstaff SET email = 's3@x.com' WHERE staffid = 3");
 });
 
+test('تذكير التقييم اليدوي: مين ناقص وإيه البنود · بيختفي لما يتقيّم · النتيجة النهائية بعد القفل', function () use ($db, $m) {
+    $k = new Dse_kpi_model(); $k->db = $db; $k->studio = $m; $k->fixed_time = strtotime('2028-05-29 10:00:00');
+    $miss = $k->missing_manual('2028-05');
+    $by = []; foreach ($miss as $x) { $by[$x['name']] = $x['items']; }
+    ok(isset($by['أندرو إسحاق']) && strpos($by['أندرو إسحاق'][0], 'تقييم المدير (10%)') === 0, json_encode($by, JSON_UNESCAPED_UNICODE));
+    ok(count($by['ميلاد رياض'] ?? []) === 4, 'HR: المرتبات · الحضور · مراجعة الـ KPI · المدير');
+    $r = $k->manual_reminder_html('2028-05');
+    ok($r && strpos($r['subject'], 'محتاجين تقييمك اليدوي — فاضل 2 يوم') !== false && strpos($r['html'], 'أندرو إسحاق') !== false, $r['subject'] ?? '');
+    $k->save_manual(7, '2028-05', 'manager', 85, 'شغل كويس الشهر ده');
+    $by2 = array_column($k->missing_manual('2028-05'), 'name');
+    ok(!in_array('أندرو إسحاق', $by2, true), 'اتقيّم ← اختفى');
+    $k->fixed_time = strtotime('2028-06-02 10:00:00');
+    $k->snapshot_month('2028-05');
+    ok($k->is_frozen('2028-05') && !$k->is_frozen('2028-06'));
+    $card = $k->staff_card_html(7, '2028-05', true);
+    ok(strpos($card, '🏁 نتيجة الـ KPI النهائية') !== false && strpos($card, 'الشهر اتقفل') !== false, 'الكارت النهائي');
+});
+
 test('بلاجين الـ KPI لوحدها (من غير الاستوديو): التاسكات شغالة والمؤشرات التانية من غير داتا', function () {
     $d = new FakeDb();
     foreach (dse_kpi_schema() as $t => $def) { foreach (dse_kpi_create_sql($t, $def, 'tbl', 'sqlite') as $sql) { $d->pdo->exec(str_replace('`', '"', $sql)); } }

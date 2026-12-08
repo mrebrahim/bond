@@ -921,6 +921,13 @@ class Dse_kpi_model extends App_Model
         return $this->compute($sid, $month);
     }
 
+    /** الشهر اتقفل (فيه لقطة)؟ */
+    public function is_frozen($month)
+    {
+        $this->ensure_schema();
+        return (bool) $this->row('SELECT id FROM ' . $this->tbl('dse_kpi_snapshots') . ' WHERE month = ? LIMIT 1', [$month]);
+    }
+
     public function overview($month)
     {
         $out = [];
@@ -1176,13 +1183,52 @@ class Dse_kpi_model extends App_Model
         dse_kpi_close_old_rating_alerts();
     }
 
-    /** إيميل الأحد لكل موظف: كارت الـ KPI بتاعه بس */
-    public function staff_card_html($sid, $month)
+    /** التقييمات اليدوية الناقصة في الشهر: [['staff_id','name','role','items' => [اسم البند…]]] */
+    public function missing_manual($month)
     {
-        $r = $this->compute($sid, $month);
+        $out = [];
+        foreach ($this->staff_roles() as $sid => $role) {
+            $miss = [];
+            foreach ($this->weights($role) as $key => $w) {
+                $def = dse_kpi_metrics()[$key] ?? null;
+                if ($def && $def[2] && !$this->row('SELECT id FROM ' . $this->tbl('dse_kpi_manual') . ' WHERE staff_id = ? AND month = ? AND item = ?', [$sid, $month, $key])) {
+                    $miss[] = $def[0] . ' (' . (float) $w . '%)';
+                }
+            }
+            if ($miss) {
+                $out[] = ['staff_id' => $sid, 'name' => $this->name($sid), 'role' => dse_kpi_roles()[$role]['label'], 'items' => $miss];
+            }
+        }
+        return $out;
+    }
+
+    /** إيميل التذكير: مين لسه متقيّمش يدوي قبل ما الشهر يتقفل · null لو كله اتقيّم */
+    public function manual_reminder_html($month)
+    {
+        $miss = $this->missing_manual($month);
+        if (!$miss) {
+            return null;
+        }
+        [, $end] = $this->range($month);
+        $days = (int) round((strtotime($end) - strtotime($this->today())) / 86400);
+        $when = $days <= 0 ? 'النهارده آخر يوم' : 'فاضل ' . $days . ' يوم';
+        $base = function_exists('admin_url') ? admin_url('dse_kpi/staff/') : '';
+        $h    = '<div dir="rtl" style="font-family:Tahoma,Arial;line-height:1.8"><h3 style="margin:0 0 6px">✍️ محتاجين التقييم اليدوي — ' . $when . '</h3>'
+            . '<p style="margin:0 0 10px;color:#475569">شهر ' . html_escape($this->period_text($month)) . ' بيتقفل يوم ' . date('d/m', strtotime($end) + 86400)
+            . ' الصبح، وبعدها النتيجة بتتبعت لكل موظف ومبتتعدّلش. التقييم من 0 لـ 100 ومعاه السبب.</p><ul style="margin:0">';
+        foreach ($miss as $m) {
+            $h .= '<li style="margin-bottom:6px"><a href="' . $base . (int) $m['staff_id'] . '?month=' . $month . '"><b>' . html_escape($m['name']) . '</b></a> · ' . html_escape($m['role']) . ' — ' . html_escape(implode('، ', $m['items'])) . '</li>';
+        }
+        return ['count' => count($miss), 'subject' => '✍️ ' . count($miss) . ' موظف محتاجين تقييمك اليدوي — ' . $when, 'html' => $h . '</ul></div>'];
+    }
+
+    /** إيميل الأحد لكل موظف: كارت الـ KPI بتاعه بس */
+    public function staff_card_html($sid, $month, $final = false)
+    {
+        $r = $final ? $this->result_for($sid, $month) : $this->compute($sid, $month);
         [$a, $b] = $this->range($month);
-        $h = '<div dir="rtl" style="font-family:Tahoma,Arial;max-width:640px"><h3 style="margin:0">📊 الـ KPI بتاعك يا ' . html_escape($r['name']) . '</h3>'
-            . '<p style="color:#64748b;margin:4px 0 12px">' . html_escape($this->period_text($month)) . ' — لحد النهارده</p>'
+        $h = '<div dir="rtl" style="font-family:Tahoma,Arial;max-width:640px"><h3 style="margin:0">' . ($final ? '🏁 نتيجة الـ KPI النهائية يا ' : '📊 الـ KPI بتاعك يا ') . html_escape($r['name']) . '</h3>'
+            . '<p style="color:#64748b;margin:4px 0 12px">' . html_escape($this->period_text($month)) . ($final ? ' — الشهر اتقفل' : ' — لحد النهارده') . '</p>'
             . '<p style="font-size:28px;margin:0;color:' . dse_kpi_color($r['total']) . '"><b>' . ($r['total'] === null ? '—' : $r['total'] . '%') . '</b> <span style="font-size:14px">' . html_escape($r['tier'][1]) . '</span></p>'
             . '<table cellpadding="6" style="border-collapse:collapse;margin-top:12px;width:100%" border="1"><tr style="background:#f1f5f9"><th>المؤشر</th><th>الوزن</th><th>الدرجة</th><th>التفاصيل</th></tr>';
         foreach ($r['metrics'] as $m) {
