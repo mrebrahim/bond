@@ -3661,6 +3661,44 @@ class Dse_studio_model extends App_Model
         return $n;
     }
 
+    /**
+     * إيميل الصبح لمادونا: الخطط المتأخرة (بتتخصم) · ميعادها النهارده / بكرة · اللي رجعت بتعديل.
+     * null لو مفيش حاجة.
+     */
+    public function plan_digest()
+    {
+        $today = $this->today();
+        $tom   = $this->add_workdays($today, 1);
+        $rows  = $this->rows('SELECT p.*, ' . $this->name_sql('c') . ' AS company FROM ' . $this->tbl('dse_content_plans') . ' p JOIN ' . $this->tbl('clients') . " c ON c.userid = p.clientid
+            WHERE p.review_status IN ('requested','returned') AND p.due_date IS NOT NULL AND p.month >= ?
+              AND EXISTS (SELECT 1 FROM " . $this->tbl('dse_packages') . " k WHERE k.clientid = p.clientid AND k.status IN ('active','pending'))
+            ORDER BY p.due_date, company", [date('Y-m', $this->t())]); // الشهور اللي فاتت والعملاء اللي مشيوا مش بيتبعتوا (بس بيفضلوا محسوبين في شهرهم)
+        $late = $now = $soon = $ret = [];
+        $base = function_exists('admin_url') ? admin_url('dse_studio/media_plan/') : '';
+        foreach ($rows as $r) {
+            $li = '<li><a href="' . $base . (int) $r['clientid'] . '?month=' . $r['month'] . '"><b>' . html_escape($r['company']) . '</b></a> — خطة ' . $r['month'];
+            if ($r['review_status'] === 'returned') {
+                $ret[] = $li . ($r['review_note'] ? ': ' . html_escape($r['review_note']) : '') . '</li>';
+            } elseif ($r['due_date'] < $today) {
+                $d      = (int) round((strtotime($today) - strtotime($r['due_date'])) / 86400);
+                $late[] = $li . ' · كان ميعادها ' . dse_day($r['due_date']) . ' (متأخرة ' . $d . ' يوم — بتتخصم 20 كل يوم)</li>';
+            } elseif ($r['due_date'] === $today) {
+                $now[] = $li . '</li>';
+            } elseif ($r['due_date'] <= $tom) {
+                $soon[] = $li . '</li>';
+            }
+        }
+        if (!$late && !$now && !$soon && !$ret) {
+            return null;
+        }
+        $sec = function ($title, $color, $list) { return $list ? '<p style="margin:10px 0 2px;color:' . $color . '"><b>' . $title . ' (' . count($list) . '):</b></p><ul style="margin:0">' . implode('', $list) . '</ul>' : ''; };
+        $html = '<div dir="rtl" style="font-family:Tahoma,Arial;line-height:1.8"><h3 style="margin:0 0 6px">📝 الخطط الشهرية للعملاء</h3>'
+            . '<p style="margin:0;color:#475569">كل عميل باقته شغالة لازم يبقى ليه خطة الشهر. اكتبها في كالندر المحتوى ودوس "ابعت للمراجعة" قبل الميعاد عشان متتخصمش.</p>'
+            . $sec('⛔ متأخرة', '#b91c1c', $late) . $sec('⏰ ميعادها النهارده', '#b45309', $now) . $sec('🗓 ميعادها بكرة', '#475569', $soon) . $sec('↩️ رجعتلك بتعديل', '#7c3aed', $ret) . '</div>';
+        $subject = $late ? '⛔ ' . count($late) . ' خطة متأخرة — بتتخصم من الـ KPI' : ($now ? '⏰ ' . count($now) . ' خطة ميعادها النهارده' : ($ret ? '↩️ ' . count($ret) . ' خطة رجعتلك بتعديل' : '🗓 ' . count($soon) . ' خطة ميعادها بكرة'));
+        return ['subject' => $subject, 'html' => $html, 'late' => count($late)];
+    }
+
     /** مادونا: ابعت الخطة للمراجعة ← التاسك بتتقفل · إبراهيم / مينا / أندرو بيجيلهم تنبيه */
     public function submit_plan($plan_id)
     {

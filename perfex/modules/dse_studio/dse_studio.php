@@ -5,7 +5,7 @@ defined('BASEPATH') or exit('No direct script access allowed');
 /*
 Module Name: Digital Solution — الاستوديو والباقات
 Description: رصيد الباقات، حجز الاستوديو، السكربتات والنشر، جروبات واتساب العملاء (Evolution API)، وتنبيه العميل اللي مابيصوّرش.
-Version: 2.2.0
+Version: 2.2.1
 Requires at least: 3.0.*
 Author: Digital Solution
 */
@@ -115,6 +115,32 @@ function dse_studio_cron()
         $CI->dse_studio_model->process_outbox(10);
     } catch (Exception $e) {
         log_message('error', 'dse_studio outbox: ' . $e->getMessage());
+    }
+
+    // كل يوم شغل الساعة 9: أي عميل باقته شغالة ومالوش خطة الشهر ← طلب لمادونا (2 في اليوم) · وإيميل تحذير بالخطط المتأخرة / القريبة
+    try {
+        $off = array_map('intval', array_filter(explode(',', (string) (get_option('dse_kpi_weekend') ?: '5,6')), 'strlen'));
+        if ((int) date('G') >= 9 && !in_array((int) date('w'), $off, true) && get_option('dse_plan_digest_day') !== date('Y-m-d')) {
+            update_option('dse_plan_digest_day', date('Y-m-d'));
+            $CI->dse_studio_model->request_backlog_plans(2);
+            $d = $CI->dse_studio_model->plan_digest();
+            $ps = $CI->dse_studio_model->plan_staff_id();
+            if ($d && $ps) {
+                $s = $CI->db->query('SELECT staffid, email FROM ' . db_prefix() . 'staff WHERE active = 1 AND staffid = ?', [$ps])->row_array();
+                if ($s) {
+                    $CI->load->model('emails_model');
+                    if (method_exists($CI->emails_model, 'send_simple_email') && filter_var((string) $s['email'], FILTER_VALIDATE_EMAIL)) {
+                        $CI->emails_model->send_simple_email($s['email'], $d['subject'], $d['html']);
+                    }
+                    if (function_exists('add_notification') && add_notification(['description' => 'dse_notification_alert', 'touserid' => $s['staffid'], 'link' => 'dse_studio/media',
+                        'additional_data' => serialize([$d['subject']])]) && function_exists('pusher_trigger_notification')) {
+                        pusher_trigger_notification([$s['staffid']]);
+                    }
+                }
+            }
+        }
+    } catch (Throwable $e) {
+        log_message('error', 'dse_studio plans: ' . $e->getMessage());
     }
 
     if (get_option('dse_last_daily_run') === date('Y-m-d')) {

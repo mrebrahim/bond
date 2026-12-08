@@ -1761,6 +1761,13 @@ test('الخطة الشهرية: تاسك لمادونا (جديد / الشهر 
     $bl = $m->request_backlog_plans(2);
     $dues = array_column(q("SELECT due_date FROM tbldse_content_plans WHERE request_reason = 'backlog' ORDER BY due_date"), 'due_date');
     ok($bl === count($dues) && (!$dues || max(array_count_values($dues)) <= 2), json_encode($dues));
+    // إيميل الصبح لمادونا: المتأخر (بيتخصم) · النهارده · بكرة
+    $m->fixed_time = strtotime(min($dues ?: ['2028-04-23']) . ' 10:00:00');
+    $dg = $m->plan_digest();
+    ok($dg && strpos($dg['subject'], 'ميعادها النهارده') !== false && strpos($dg['html'], 'ابعت للمراجعة') !== false, json_encode($dg, JSON_UNESCAPED_UNICODE));
+    $m->fixed_time = strtotime('2028-05-15 10:00:00');
+    $dg2 = $m->plan_digest();
+    ok($dg2 && $dg2['late'] >= 1 && strpos($dg2['subject'], 'خطة متأخرة') !== false && strpos($dg2['html'], 'بتتخصم 20 كل يوم') !== false, $dg2['subject'] ?? '');
     // الـ KPI: اتبعتت متأخر يوم ← 80
     $k = new Dse_kpi_model(); $k->db = $db; $k->studio = $m; $k->fixed_time = strtotime('2028-04-20 10:00:00');
     $po = $k->compute(15, '2028-04')['metrics']['plans_on_time'];
