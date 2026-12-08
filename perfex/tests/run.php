@@ -1688,7 +1688,13 @@ test('إيميل الصبح لمارينا: الفيديوهات اللي نزل
     ok($d0 === null || strpos($d0['html'], 'sami3') === false, 'اللي نزل النهارده بيستنى لبكرة');
     $k->fixed_time = strtotime('2028-03-20 09:30:00');
     $d = $k->morning_digest();
-    ok($d && $d['count'] >= 1 && strpos($d['html'], 'نزلوا امبارح') !== false && strpos($d['html'], 'sami3') !== false && strpos($d['html'], 'د/سامي عبدالله') !== false, json_encode($d, JSON_UNESCAPED_UNICODE));
+    ok($d && $d['count'] >= 1 && strpos($d['html'], 'زنّي على العملاء') !== false && strpos($d['html'], 'sami3') !== false && strpos($d['html'], 'د/سامي عبدالله') !== false
+        && strpos($d['html'], 'ابعتي على الجروب') !== false && strpos($d['html'], 'التصوير · المونتاج · الفكرة') !== false && strpos($d['subject'], 'أقدمهم من 1 يوم') !== false, json_encode($d, JSON_UNESCAPED_UNICODE));
+    ok($k->morning_digest(5) === null, 'مفيش حاجة عدّى عليها 5 أيام ← مفيش تصعيد');
+    $k->fixed_time = strtotime('2028-03-26 09:30:00');
+    $e = $k->morning_digest(5);
+    ok($e && strpos($e['subject'], '5+ أيام') !== false && strpos($e['html'], 'ابعتي على الجروب') === false, 'التصعيد للمدير من غير رسالة العميل');
+    $k->fixed_time = strtotime('2028-03-20 09:30:00');
     update_option('dse_kpi_ratings_since', '2028-03-20 00:00:00');
     ok($k->morning_digest() === null, 'القديم مش في الإيميل');
     update_option('dse_kpi_ratings_since', '');
@@ -1886,6 +1892,18 @@ test('تذكير التقييم اليدوي: مين ناقص وإيه البن�
     ok($k->is_frozen('2028-05') && !$k->is_frozen('2028-06'));
     $card = $k->staff_card_html(7, '2028-05', true);
     ok(strpos($card, '🏁 نتيجة الـ KPI النهائية') !== false && strpos($card, 'الشهر اتقفل') !== false, 'الكارت النهائي');
+});
+
+test('تذكير مارينا بيتبعت ويتسجل (مين وصله · التصعيد لإبراهيم)', function () use ($db, $m) {
+    $k = new Dse_kpi_model(); $k->db = $db; $k->studio = $m; $k->fixed_time = strtotime('2028-03-26 09:30:00');
+    $GLOBALS['mails'] = [];
+    update_option('dse_kpi_rating_ask_ids', '16'); update_option('dse_kpi_rating_escalate_ids', '1'); update_option('dse_kpi_rating_escalate_days', '5');
+    $log = dse_kpi_send_digest($k, true);
+    $to  = array_column($GLOBALS['mails'], 0);
+    ok($log['count'] >= 1 && in_array('s16@x.com', $to, true) && in_array('ibrahim@x.com', $to, true) && $log['escalated'], json_encode($log, JSON_UNESCAPED_UNICODE));
+    ok(json_decode(get_option('dse_kpi_digest_log'), true)['count'] === $log['count'], 'السجل');
+    $h = renderk('ratings', ['pending' => $k->pending_ratings(), 'recent' => [], 'staff' => q('SELECT staffid, firstname, lastname FROM tblstaff'), 'since' => '']);
+    ok(strpos($h, 'آخر تذكير') !== false && strpos($h, 'ابعت التذكير لمارينا دلوقتي') !== false, 'السجل والزرار في صفحة التقييمات');
 });
 
 test('بلاجين الـ KPI لوحدها (من غير الاستوديو): التاسكات شغالة والمؤشرات التانية من غير داتا', function () {

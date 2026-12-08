@@ -5,7 +5,7 @@ defined('BASEPATH') or exit('No direct script access allowed');
 /*
 Module Name: Digital Solution — KPI الموظفين
 Description: KPI أوتوماتيك لكل موظف من تاسكات Perfex (بالميعاد الأصلي والترحيل) وتقييم العملاء والـ CRM وبلاجين الاستوديو — مع سبب كل خصم وتقييم مدير بتعليق.
-Version: 1.4.0
+Version: 1.5.0
 Requires at least: 3.0.*
 Author: Digital Solution
 */
@@ -83,10 +83,13 @@ function dse_kpi_cron()
     }
     try {
         // كل يوم شغل من 9 الصبح: إيميل + جرس لمارينا بالفيديوهات اللي نزلت امبارح (وقبل كده) ولسه رأي العميل ماتسجلش
-        $off = array_map('intval', array_filter(explode(',', (string) get_option('dse_kpi_weekend')), 'strlen'));
-        if (!in_array((int) date('w'), $off, true) && (int) date('G') >= 9 && get_option('dse_kpi_last_digest') !== date('Y-m-d')) {
-            update_option('dse_kpi_last_digest', date('Y-m-d'));
-            dse_kpi_send_digest(dse_kpi_model());
+        $off   = array_map('intval', array_filter(explode(',', (string) get_option('dse_kpi_weekend')), 'strlen'));
+        $hours = array_map('intval', array_filter(explode(',', (string) (get_option('dse_kpi_rating_ask_hours') ?: '9,14')), 'strlen'));
+        $due   = array_filter($hours, function ($h) { return (int) date('G') >= $h; });
+        $slot  = $due ? date('Y-m-d') . ' ' . max($due) : '';
+        if ($slot && !in_array((int) date('w'), $off, true) && get_option('dse_kpi_last_digest') !== $slot) {
+            update_option('dse_kpi_last_digest', $slot);
+            dse_kpi_send_digest(dse_kpi_model(), max($due) === min($hours)); // التصعيد للمدير مع أول إيميل في اليوم بس
         }
     } catch (Throwable $e) {
         log_message('error', 'dse_kpi digest: ' . $e->getMessage());
@@ -129,32 +132,53 @@ function dse_kpi_cron()
     }
 }
 
-/** إيميل الصبح لمارينا (ومين متحدد في "مين يتابع التقييمات") */
-function dse_kpi_send_digest($k)
+/** "زنّي على العملاء" لمارينا (9 و 2 الضهر) + تصعيد لإبراهيم لو فيه فيديو عدّى عليه 5 أيام · بيتسجل عشان يظهر في صفحة التقييمات */
+function dse_kpi_send_digest($k, $escalate = true)
 {
-    $d = $k->morning_digest();
-    if (!$d) {
-        return;
-    }
     $CI = &get_instance();
     $CI->load->model('emails_model');
-    $ids = array_filter(array_map('intval', preg_split('/[\s,;]+/', (string) (get_option('dse_kpi_rating_ask_ids') ?: get_option('dse_kpi_rating_followup_ids')))));
-    if (!$ids) {
-        $ids = [16];
+    $log = ['at' => date('Y-m-d H:i:s'), 'count' => 0, 'sent' => [], 'failed' => [], 'escalated' => []];
+    $d   = $k->morning_digest();
+    if (!$d) {
+        $log['note'] = 'مفيش فيديوهات مستنية';
+        update_option('dse_kpi_digest_log', json_encode($log, JSON_UNESCAPED_UNICODE));
+        return $log;
     }
-    $notified = [];
-    foreach ($CI->db->query('SELECT staffid, email FROM ' . db_prefix() . 'staff WHERE active = 1 AND staffid IN (' . implode(',', $ids) . ')')->result_array() as $s) {
-        if (method_exists($CI->emails_model, 'send_simple_email')) {
-            $CI->emails_model->send_simple_email($s['email'], $d['subject'], $d['html']);
+    $log['count'] = $d['count'];
+    $mail = function ($ids_csv, $subject, $html) use ($CI, &$log) {
+        $ids  = array_filter(array_map('intval', preg_split('/[\s,;]+/', (string) $ids_csv)));
+        $sent = [];
+        if (!$ids) {
+            return $sent;
         }
-        if (function_exists('add_notification') && add_notification(['description' => 'dse_kpi_notification', 'touserid' => $s['staffid'], 'link' => 'dse_kpi/ratings',
-            'additional_data' => serialize([$d['count'] . ' فيديو مستني رأي العميل — اسألهم وسجّل'])])) {
-            $notified[] = $s['staffid'];
+        foreach ($CI->db->query('SELECT staffid, firstname, email FROM ' . db_prefix() . 'staff WHERE active = 1 AND staffid IN (' . implode(',', $ids) . ')')->result_array() as $s) {
+            try {
+                $ok = method_exists($CI->emails_model, 'send_simple_email') && filter_var((string) $s['email'], FILTER_VALIDATE_EMAIL) ? $CI->emails_model->send_simple_email($s['email'], $subject, $html) : false;
+                if ($ok === false) {
+                    $log['failed'][$s['firstname']] = filter_var((string) $s['email'], FILTER_VALIDATE_EMAIL) ? 'الـ SMTP رفض الإيميل' : 'مالهاش إيميل في Perfex';
+                } else {
+                    $sent[] = $s['firstname'] . ' (' . $s['email'] . ')';
+                }
+            } catch (Throwable $e) {
+                $log['failed'][$s['firstname']] = mb_substr($e->getMessage(), 0, 150);
+            }
+            if (function_exists('add_notification') && add_notification(['description' => 'dse_kpi_notification', 'touserid' => $s['staffid'], 'link' => 'dse_kpi/ratings',
+                'additional_data' => serialize([$subject])]) && function_exists('pusher_trigger_notification')) {
+                pusher_trigger_notification([$s['staffid']]);
+            }
+        }
+        return $sent;
+    };
+    $log['sent'] = $mail(get_option('dse_kpi_rating_ask_ids') ?: (get_option('dse_kpi_rating_followup_ids') ?: '16'), $d['subject'], $d['html']);
+    if ($escalate) {
+        $days = (int) (get_option('dse_kpi_rating_escalate_days') ?: 5);
+        $e    = $k->morning_digest($days);
+        if ($e) {
+            $log['escalated'] = $mail(get_option('dse_kpi_rating_escalate_ids') ?: '1', $e['subject'], $e['html']);
         }
     }
-    if ($notified && function_exists('pusher_trigger_notification')) {
-        pusher_trigger_notification($notified);
-    }
+    update_option('dse_kpi_digest_log', json_encode($log, JSON_UNESCAPED_UNICODE));
+    return $log;
 }
 
 /**

@@ -74,7 +74,10 @@ if (!function_exists('dse_kpi_schema')) {
             'dse_kpi_month_start_day' => '26',    // شهر المرتبات: من 26 لـ 25 (1 = الشهر العادي)
             'dse_kpi_managers'     => '1,2,3,16', // يشوفوا كل الموظفين ويسجّلوا تقييمات العملاء: إبراهيم · مينا · ميلاد · مارينا
             'dse_kpi_ratings_since' => '',        // تقييمات العملاء بتبدأ من التاريخ ده (الفيديوهات القديمة مش بتظهر)
-            'dse_kpi_rating_ask_ids' => '16',     // مين يوصله إيميل الصبح "اسأل العملاء" (مارينا)
+            'dse_kpi_rating_ask_ids' => '16',     // مين يوصله إيميل "زنّي على العملاء" (مارينا)
+            'dse_kpi_rating_ask_hours' => '9,14', // الساعات اللي بيتبعت فيها (كل يوم شغل)
+            'dse_kpi_rating_escalate_ids' => '1', // لو فيديو عدّى عليه X أيام من غير تقييم ← إبراهيم
+            'dse_kpi_rating_escalate_days' => '5',
             'dse_kpi_manual_reminder_ids' => '1,2,3', // مين يوصله تذكير التقييم اليدوي: إبراهيم · مينا · ميلاد
             'dse_kpi_manual_reminder_days' => '3,0',  // قبل نهاية الشهر بكام يوم (0 = آخر يوم)
             'dse_kpi_report_ids'   => '1',        // مين يوصله لوحة كل الموظفين كل أحد
@@ -100,7 +103,7 @@ if (!function_exists('dse_kpi_schema')) {
     function dse_kpi_ensure_schema($force = false)
     {
         $CI = &get_instance();
-        if (!$force && get_option('dse_kpi_schema_version') === '7') {
+        if (!$force && get_option('dse_kpi_schema_version') === '8') {
             return;
         }
         $driver = ($CI->db->dbdriver ?? 'mysqli') === 'sqlite' ? 'sqlite' : 'mysql';
@@ -127,6 +130,6 @@ if (!function_exists('dse_kpi_schema')) {
             update_option('dse_kpi_ratings_since', date('Y-m-d H:i:s'));
             dse_kpi_close_old_rating_alerts();
         }
-        update_option('dse_kpi_schema_version', '7');
+        update_option('dse_kpi_schema_version', '8');
     }
 }

@@ -1058,7 +1058,7 @@ class Dse_kpi_model extends App_Model
                 $r['shooter_id'] = $ls ? (int) $ls['photographer_id'] : null;
             }
             $r['editor_suggest'] = $this->suggest_editor($r);
-            $r['days']           = (int) floor(($this->t() - strtotime($r['published_at'])) / 86400);
+            $r['days']           = $this->days_between(substr($r['published_at'], 0, 10), $this->today()); // أيام تقويم (امبارح = 1)
         }
         return $rows;
     }
@@ -1147,33 +1147,49 @@ class Dse_kpi_model extends App_Model
      * إيميل الصبح لمارينا: الفيديوهات اللي نزلت قبل النهارده ولسه رأي العميل فيها ماتسجلش.
      * بيرجع null لو مفيش حاجة · وإلا ['subject' => …, 'html' => …, 'count' => …]
      */
-    public function morning_digest()
+    public function morning_digest($escalate_days = null)
     {
         $today = $this->today();
         $rows  = array_values(array_filter($this->pending_ratings(), function ($p) use ($today) { return substr($p['published_at'], 0, 10) < $today; }));
+        if ($escalate_days !== null) { // للمدير: اللي عدّى عليه أكتر من X يوم بس
+            $rows = array_values(array_filter($rows, function ($p) use ($escalate_days) { return $p['days'] >= $escalate_days; }));
+        }
         if (!$rows) {
             return null;
         }
         $labels = ['reel' => 'ريل', 'design' => 'تصميم', 'youtube' => 'فيديو يوتيوب', 'podcast' => 'حلقة بودكاست'];
-        $last   = date('Y-m-d', strtotime($today) - 86400);
-        $new    = [];
-        $old    = [];
+        // عميل واحد = رسالة واحدة (مش 5 رسايل لنفس الدكتور)
+        $by = [];
         foreach ($rows as $p) {
-            $line = '<li><b>' . html_escape($p['company']) . '</b> — ' . ($labels[$p['type']] ?? $p['type']) . ' نزل ' . dse_kpi_day($p['published_at'])
-                . ' · <a href="' . html_escape($p['post_url']) . '">البوست</a></li>';
-            if (substr($p['published_at'], 0, 10) >= $last || $p['days'] <= 2) {
-                $new[] = $line;
-            } else {
-                $old[] = $line;
-            }
+            $by[(int) $p['clientid']]['company'] = $p['company'];
+            $by[(int) $p['clientid']]['posts'][] = $p;
         }
-        $html = '<div dir="rtl" style="font-family:Tahoma,Arial">'
-            . '<h3 style="margin:0 0 6px">⭐ اسأل العملاء دول عن رأيهم</h3>'
-            . '<p style="margin:0 0 10px;color:#475569">ابعت لكل عميل: <b>"رأيك في الفيديو اللي نزل من 5؟ التصوير · المونتاج · الفكرة"</b> وسجّل رده في تقييمات العملاء.</p>'
-            . ($new ? '<p style="margin:8px 0 2px"><b>🆕 نزلوا امبارح:</b></p><ul style="margin:0">' . implode('', $new) . '</ul>' : '')
-            . ($old ? '<p style="margin:10px 0 2px;color:#b91c1c"><b>⏰ لسه مستنيين من قبل كده:</b></p><ul style="margin:0">' . implode('', $old) . '</ul>' : '')
-            . '<p style="margin-top:12px"><a href="' . (function_exists('admin_url') ? admin_url('dse_kpi/ratings') : '') . '">افتح تقييمات العملاء</a></p></div>';
-        return ['subject' => '⭐ ' . count($rows) . ' فيديو مستني رأي العميل', 'html' => $html, 'count' => count($rows)];
+        uasort($by, function ($a, $b) { return max(array_column($b['posts'], 'days')) <=> max(array_column($a['posts'], 'days')); });
+        $oldest = max(array_column($rows, 'days'));
+        $h = '<div dir="rtl" style="font-family:Tahoma,Arial;line-height:1.8;max-width:680px">'
+            . ($escalate_days !== null
+                ? '<h3 style="margin:0 0 6px;color:#b91c1c">⚠️ ' . count($rows) . ' فيديو عدّى عليهم ' . $escalate_days . ' أيام أو أكتر من غير رأي العميل</h3><p style="margin:0 0 10px;color:#475569">ده بيقلّل مؤشر "تقييمات العملاء اتسجلت" عند متابعة العملاء، والتيم مالوش تقييم على شغله.</p>'
+                : '<h3 style="margin:0 0 6px">⭐ زنّي على العملاء دول عشان يقيّموا</h3>'
+                  . '<p style="margin:0 0 10px;color:#475569">كل فيديو من غير رأي العميل = التصوير والمونتاج والسكربت <b>مش متقيّمين</b>، ومؤشرك "تقييمات العملاء اتسجلت خلال يومين" <b>بينقص</b>. ابعتي الرسالة اللي تحت كل عميل على جروبه، ولما يرد سجّلي رأيه.</p>');
+        foreach ($by as $cid => $c) {
+            $max   = max(array_column($c['posts'], 'days'));
+            $color = $max >= 3 ? '#b91c1c' : ($max >= 2 ? '#b45309' : '#334155');
+            $dates = array_map(function ($p) use ($labels) { return ($labels[$p['type']] ?? 'بوست') . ' ' . dse_kpi_day($p['published_at']); }, $c['posts']);
+            $links = array_map(function ($p) { return '<a href="' . html_escape($p['post_url']) . '">' . dse_kpi_day($p['published_at']) . '</a>'; }, $c['posts']);
+            $wa    = 'مساء الخير 🙏 رأيك يهمنا جدًا في ' . (count($c['posts']) > 1 ? 'الفيديوهات اللي نزلت (' . implode('، ', array_map(function ($p) { return dse_kpi_day($p['published_at']); }, $c['posts'])) . ')' : 'الفيديو اللي نزل ' . dse_kpi_day($c['posts'][0]['published_at']))
+                . '. ممكن تقيّم من 5: التصوير · المونتاج · الفكرة؟ وأي ملاحظة تحب نعدّلها 🌟';
+            $h .= '<div style="border:1px solid #e5e7eb;border-radius:10px;padding:10px;margin:8px 0">'
+                . '<b style="color:' . $color . '">' . html_escape($c['company']) . '</b> — ' . count($c['posts']) . ' ' . (count($c['posts']) > 1 ? 'فيديوهات' : 'فيديو')
+                . ' · <span style="color:' . $color . '">' . ($max >= 1 ? 'من ' . $max . ' يوم' : 'امبارح') . '</span><br>'
+                . '<span style="font-size:13px;color:#475569">' . html_escape(implode(' · ', $dates)) . ' — ' . implode(' · ', $links) . '</span>'
+                . ($escalate_days === null ? '<div style="background:#f0fdf4;border-radius:8px;padding:8px;margin-top:6px;font-size:13px">📋 ابعتي على الجروب:<br>' . html_escape($wa) . '</div>' : '')
+                . '</div>';
+        }
+        $h .= '<p style="margin-top:12px"><a href="' . (function_exists('admin_url') ? admin_url('dse_kpi/ratings') : '') . '"><b>⭐ افتحي تقييمات العملاء وسجّلي الردود</b></a></p></div>';
+        $subject = $escalate_days !== null
+            ? '⚠️ ' . count($rows) . ' فيديو من غير رأي العميل من ' . $escalate_days . '+ أيام'
+            : '⭐ ' . count($rows) . ' فيديو لسه من غير تقييم (' . count($by) . ' عميل) — أقدمهم من ' . $oldest . ' يوم';
+        return ['subject' => $subject, 'html' => $h, 'count' => count($rows), 'clients' => count($by), 'oldest' => $oldest];
     }
 
     /** ابدأ التقييمات من دلوقتي (الأدمن) — اللي نزل قبل كده بيختفي وتنبيهاته بتتقفل */

@@ -33,6 +33,18 @@ $stars = function ($name) {
     <?php } ?>
   </div></div>
 
+  <?php $dl = json_decode((string) get_option('dse_kpi_digest_log'), true); ?>
+  <div class="panel_s"><div class="panel-body small" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between">
+    <div>📧 <b>تذكير "زنّي على العملاء":</b> كل يوم شغل الساعة <?= html_escape(get_option('dse_kpi_rating_ask_hours') ?: '9,14'); ?> · ولو فيديو عدّى عليه <?= (int) (get_option('dse_kpi_rating_escalate_days') ?: 5); ?> أيام بيوصل لإبراهيم.
+      <?php if ($dl) { ?><br>آخر تذكير: <?= date('d/m H:i', strtotime($dl['at'])); ?> —
+        <?= !empty($dl['note']) ? html_escape($dl['note']) : ((int) $dl['count'] . ' فيديو · اتبعت لـ ' . html_escape(implode('، ', $dl['sent']) ?: '—')); ?>
+        <?php foreach (($dl['failed'] ?? []) as $n => $why) { ?><span class="text-danger"> · ❌ <?= html_escape($n . ': ' . $why); ?></span><?php } ?>
+        <?= !empty($dl['escalated']) ? ' · ⚠️ اتصعّد لـ ' . html_escape(implode('، ', $dl['escalated'])) : ''; ?>
+      <?php } else { ?><br><span class="text-muted">لسه مفيش تذكير اتبعت.</span><?php } ?>
+    </div>
+    <?= form_open(admin_url('dse_kpi/ratings')); ?><input type="hidden" name="remind" value="1"><button class="btn btn-warning btn-sm">📧 ابعت التذكير لمارينا دلوقتي</button><?= form_close(); ?>
+  </div></div>
+
   <h5 class="bold">⏳ مستني رأي العميل (<?= count($pending); ?>)</h5>
   <?php if (!$pending) { ?><div class="panel_s"><div class="panel-body text-success">✅ كل الفيديوهات اتسجل رأي العميل فيها</div></div><?php } ?>
   <?php foreach ($pending as $p) { $design = $p['type'] === 'design'; ?>

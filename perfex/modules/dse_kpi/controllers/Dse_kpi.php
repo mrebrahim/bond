@@ -75,7 +75,7 @@ class Dse_kpi extends AdminController
             try {
                 $this->k->save_roles((array) $this->input->post('role'));
                 $this->k->save_weights((array) $this->input->post('w'));
-                foreach (['dse_kpi_tiers', 'dse_kpi_weekend', 'dse_kpi_morning_hour', 'dse_kpi_report_ids', 'dse_kpi_month_start_day', 'dse_kpi_managers', 'dse_kpi_rating_ask_ids', 'dse_kpi_manual_reminder_ids', 'dse_kpi_manual_reminder_days'] as $o) {
+                foreach (['dse_kpi_tiers', 'dse_kpi_weekend', 'dse_kpi_morning_hour', 'dse_kpi_report_ids', 'dse_kpi_month_start_day', 'dse_kpi_managers', 'dse_kpi_rating_ask_ids', 'dse_kpi_manual_reminder_ids', 'dse_kpi_manual_reminder_days', 'dse_kpi_rating_ask_hours', 'dse_kpi_rating_escalate_ids', 'dse_kpi_rating_escalate_days'] as $o) {
                     if ($this->input->post($o) !== null) {
                         update_option($o, trim((string) $this->input->post($o)));
                     }
@@ -101,6 +101,11 @@ class Dse_kpi extends AdminController
     {
         if (!dse_kpi_is_manager()) {
             access_denied(DSE_KPI_MODULE_NAME);
+        }
+        if ($this->input->post('remind')) {
+            $log = dse_kpi_send_digest($this->k, false);
+            set_alert($log['failed'] ? 'warning' : 'success', $log['count'] ? 'التذكير اتبعت (' . $log['count'] . ' فيديو) لـ: ' . (implode('، ', $log['sent']) ?: '—') . ($log['failed'] ? ' · فشل: ' . implode('، ', array_keys($log['failed'])) : '') : 'مفيش فيديوهات مستنية من قبل النهارده');
+            redirect(admin_url('dse_kpi/ratings'));
         }
         if ($this->input->post('restart') && is_admin()) {
             $this->k->restart_ratings();
