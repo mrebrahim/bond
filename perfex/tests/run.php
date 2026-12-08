@@ -1906,6 +1906,30 @@ test('تذكير مارينا بيتبعت ويتسجل (مين وصله · ال
     ok(strpos($h, 'آخر تذكير') !== false && strpos($h, 'ابعت التذكير لمارينا دلوقتي') !== false, 'السجل والزرار في صفحة التقييمات');
 });
 
+test('مهامك النهارده: كل موظف بيوصله اللي متأخر عليه بس (تاسكات · خطة اليوم · خطط · تقييمات · تنبيهات) + ملخص للمدير', function () use ($db, $m, $task) {
+    $k = new Dse_kpi_model(); $k->db = $db; $k->studio = $m; $k->fixed_time = strtotime('2028-03-22 09:30:00'); // الأربع
+    $task(7, 'مونتاج متأخر جدًا', '2028-03-19 09:00:00', '2028-03-20');
+    $t7 = $k->todo(7);
+    $titles = array_column($t7, 'title');
+    ok(count(array_filter($titles, function ($x) { return strpos($x, 'تاسكات متأخرة') !== false; })) === 1, json_encode($titles, JSON_UNESCAPED_UNICODE));
+    $late = array_values(array_filter($t7, function ($x) { return strpos($x['title'], 'متأخرة') !== false; }))[0];
+    ok(strpos(implode(' ', $late['items']), 'مونتاج متأخر جدًا — كان ميعادها 20/03') !== false && strpos($late['impact'], 'الالتزام بالديدلاين (25%') === 0, json_encode($late, JSON_UNESCAPED_UNICODE));
+    ok(in_array('🗓 خطة اليوم', $titles, true), 'تذكير خطة اليوم');
+    $t16 = array_column($k->todo(16), 'title');
+    ok((bool) array_filter($t16, function ($x) { return strpos($x, 'فيديوهات من غير رأي العميل') !== false; }), json_encode($t16, JSON_UNESCAPED_UNICODE));
+    $t15 = array_column($k->todo(15), 'title');
+    ok(!array_filter($t15, function ($x) { return strpos($x, 'فيديوهات من غير رأي العميل') !== false; }), 'مادونا مالهاش التقييمات');
+    $html = $k->todo_html(7, $t7);
+    ok(strpos($html, 'بتنقّص الـ KPI بتاعك') !== false && strpos($html, 'مونتاج متأخر جدًا') !== false);
+    $GLOBALS['mails'] = [];
+    $log = dse_kpi_send_todo($k);
+    $to  = array_column($GLOBALS['mails'], 0);
+    ok(in_array('a@x.com', $to, true) && in_array('ibrahim@x.com', $to, true) && in_array('أندرو إسحاق', $log['sent'], true), json_encode([$to, $log], JSON_UNESCAPED_UNICODE));
+    $mgr = array_values(array_filter($GLOBALS['mails'], function ($x) { return $x[0] === 'ibrahim@x.com'; }))[0];
+    ok(strpos($mgr[1], 'موظف عندهم حاجات متأخرة') !== false && strpos($mgr[2], 'أندرو إسحاق') !== false, 'ملخص المدير');
+    ok(json_decode(get_option('dse_kpi_todo_log'), true)['sent'] === $log['sent']);
+});
+
 test('بلاجين الـ KPI لوحدها (من غير الاستوديو): التاسكات شغالة والمؤشرات التانية من غير داتا', function () {
     $d = new FakeDb();
     foreach (dse_kpi_schema() as $t => $def) { foreach (dse_kpi_create_sql($t, $def, 'tbl', 'sqlite') as $sql) { $d->pdo->exec(str_replace('`', '"', $sql)); } }

@@ -75,7 +75,7 @@ class Dse_kpi extends AdminController
             try {
                 $this->k->save_roles((array) $this->input->post('role'));
                 $this->k->save_weights((array) $this->input->post('w'));
-                foreach (['dse_kpi_tiers', 'dse_kpi_weekend', 'dse_kpi_morning_hour', 'dse_kpi_report_ids', 'dse_kpi_month_start_day', 'dse_kpi_managers', 'dse_kpi_rating_ask_ids', 'dse_kpi_manual_reminder_ids', 'dse_kpi_manual_reminder_days', 'dse_kpi_rating_ask_hours', 'dse_kpi_rating_escalate_ids', 'dse_kpi_rating_escalate_days'] as $o) {
+                foreach (['dse_kpi_tiers', 'dse_kpi_weekend', 'dse_kpi_morning_hour', 'dse_kpi_report_ids', 'dse_kpi_month_start_day', 'dse_kpi_managers', 'dse_kpi_rating_ask_ids', 'dse_kpi_manual_reminder_ids', 'dse_kpi_manual_reminder_days', 'dse_kpi_rating_ask_hours', 'dse_kpi_rating_escalate_ids', 'dse_kpi_rating_escalate_days', 'dse_kpi_todo_hour', 'dse_kpi_todo_manager_ids'] as $o) {
                     if ($this->input->post($o) !== null) {
                         update_option($o, trim((string) $this->input->post($o)));
                     }
@@ -130,6 +130,18 @@ class Dse_kpi extends AdminController
             'staff'   => $this->db->query('SELECT staffid, firstname, lastname FROM ' . db_prefix() . 'staff WHERE active = 1 ORDER BY firstname')->result_array(),
             'since'   => $this->k->ratings_since(),
         ]);
+    }
+
+    /** ابعت "مهام النهارده" دلوقتي (للكل أو تجربة لإيميلي) */
+    public function todo_now()
+    {
+        if (!is_admin()) {
+            access_denied(DSE_KPI_MODULE_NAME);
+        }
+        $me  = $this->db->query('SELECT email FROM ' . db_prefix() . 'staff WHERE staffid = ?', [get_staff_user_id()])->row_array();
+        $log = dse_kpi_send_todo($this->k, $this->input->post('test') ? ($me['email'] ?? '') : null);
+        set_alert($log['failed'] ? 'warning' : 'success', 'مهام النهارده: اتبعت لـ ' . (implode('، ', $log['sent']) ?: 'محدش') . ($log['clear'] ? ' · مفيش حاجة متأخرة على: ' . implode('، ', $log['clear']) : '') . ($log['failed'] ? ' · فشل: ' . implode('، ', array_keys($log['failed'])) : ''));
+        redirect(admin_url('dse_kpi/settings#emails'));
     }
 
     /** ابعت كروت الـ KPI دلوقتي (للكل أو تجربة لإيميلي بس) */

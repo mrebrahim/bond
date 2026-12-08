@@ -5,7 +5,7 @@ defined('BASEPATH') or exit('No direct script access allowed');
 /*
 Module Name: Digital Solution — KPI الموظفين
 Description: KPI أوتوماتيك لكل موظف من تاسكات Perfex (بالميعاد الأصلي والترحيل) وتقييم العملاء والـ CRM وبلاجين الاستوديو — مع سبب كل خصم وتقييم مدير بتعليق.
-Version: 1.5.0
+Version: 1.6.0
 Requires at least: 3.0.*
 Author: Digital Solution
 */
@@ -87,9 +87,17 @@ function dse_kpi_cron()
         $hours = array_map('intval', array_filter(explode(',', (string) (get_option('dse_kpi_rating_ask_hours') ?: '9,14')), 'strlen'));
         $due   = array_filter($hours, function ($h) { return (int) date('G') >= $h; });
         $slot  = $due ? date('Y-m-d') . ' ' . max($due) : '';
+        // مهام النهارده: كل موظف إيميل واحد بكل اللي متأخر عليه (وفيه تقييمات مارينا) + ملخص للمدير
+        $todo_hour = (int) (get_option('dse_kpi_todo_hour') ?: 9);
+        if (!in_array((int) date('w'), $off, true) && (int) date('G') >= $todo_hour && get_option('dse_kpi_last_todo') !== date('Y-m-d')) {
+            update_option('dse_kpi_last_todo', date('Y-m-d'));
+            dse_kpi_send_todo(dse_kpi_model());
+        }
         if ($slot && !in_array((int) date('w'), $off, true) && get_option('dse_kpi_last_digest') !== $slot) {
             update_option('dse_kpi_last_digest', $slot);
-            dse_kpi_send_digest(dse_kpi_model(), max($due) === min($hours)); // التصعيد للمدير مع أول إيميل في اليوم بس
+            $first = max($due) === min($hours);
+            // أول تذكير في اليوم متضمن في إيميل "مهام النهارده" ← هنا التصعيد للمدير بس · التذكير التاني (2 الضهر) لمارينا عادي
+            dse_kpi_send_digest(dse_kpi_model(), $first, $first);
         }
     } catch (Throwable $e) {
         log_message('error', 'dse_kpi digest: ' . $e->getMessage());
@@ -133,7 +141,7 @@ function dse_kpi_cron()
 }
 
 /** "زنّي على العملاء" لمارينا (9 و 2 الضهر) + تصعيد لإبراهيم لو فيه فيديو عدّى عليه 5 أيام · بيتسجل عشان يظهر في صفحة التقييمات */
-function dse_kpi_send_digest($k, $escalate = true)
+function dse_kpi_send_digest($k, $escalate = true, $only_escalate = false)
 {
     $CI = &get_instance();
     $CI->load->model('emails_model');
@@ -169,7 +177,11 @@ function dse_kpi_send_digest($k, $escalate = true)
         }
         return $sent;
     };
-    $log['sent'] = $mail(get_option('dse_kpi_rating_ask_ids') ?: (get_option('dse_kpi_rating_followup_ids') ?: '16'), $d['subject'], $d['html']);
+    if (!$only_escalate) {
+        $log['sent'] = $mail(get_option('dse_kpi_rating_ask_ids') ?: (get_option('dse_kpi_rating_followup_ids') ?: '16'), $d['subject'], $d['html']);
+    } else {
+        $log['note'] = 'التذكير جوه إيميل "مهام النهارده"';
+    }
     if ($escalate) {
         $days = (int) (get_option('dse_kpi_rating_escalate_days') ?: 5);
         $e    = $k->morning_digest($days);
@@ -267,4 +279,67 @@ function dse_kpi_mail_ids($ids_csv, $subject, $html, $link = 'dse_kpi')
     if ($notified && function_exists('pusher_trigger_notification')) {
         pusher_trigger_notification($notified);
     }
+}
+
+/**
+ * "📋 مهام النهارده": كل موظف ليه دور ← إيميل + جرس بكل اللي متأخر عليه وهينقّص الـ KPI (لو فيه).
+ * المدير (dse_kpi_todo_manager_ids) ← ملخص: مين عنده إيه. بيتسجل في dse_kpi_todo_log.
+ */
+function dse_kpi_send_todo($k, $only_to = null)
+{
+    $CI = &get_instance();
+    $CI->load->model('emails_model');
+    $log     = ['at' => date('Y-m-d H:i:s'), 'sent' => [], 'failed' => [], 'clear' => []];
+    $summary = [];
+    foreach ($k->staff_roles() as $sid => $role) {
+        $s    = $CI->db->query('SELECT staffid, firstname, lastname, email FROM ' . db_prefix() . 'staff WHERE staffid = ? AND active = 1', [$sid])->row_array();
+        $name = $s ? trim($s['firstname'] . ' ' . $s['lastname']) : '#' . $sid;
+        try {
+            $secs = $k->todo($sid);
+        } catch (Throwable $e) {
+            $log['failed'][$name] = mb_substr($e->getMessage(), 0, 150);
+            continue;
+        }
+        $reds = array_filter($secs, function ($x) { return $x['level'] === 'red'; });
+        if (!$reds && count($secs) <= 1) { // خطة اليوم بس = مفيش حاجة متأخرة
+            $log['clear'][] = $name;
+            continue;
+        }
+        $summary[] = '<li><b>' . html_escape($name) . '</b>: ' . implode(' · ', array_map(function ($x) { return strip_tags($x['title']); }, $secs)) . '</li>';
+        if ($only_to && (!$s || strcasecmp($only_to, (string) $s['email']) !== 0)) {
+            continue;
+        }
+        if (!$s || !filter_var((string) $s['email'], FILTER_VALIDATE_EMAIL)) {
+            $log['failed'][$name] = 'مالوش إيميل في Perfex';
+            continue;
+        }
+        try {
+            $ok = method_exists($CI->emails_model, 'send_simple_email') ? $CI->emails_model->send_simple_email($s['email'], '📋 مهامك النهارده — ' . count($reds) . ' حاجة متأخرة بتنقّص الـ KPI بتاعك', $k->todo_html($sid, $secs)) : false;
+            if ($ok === false) {
+                $log['failed'][$name] = 'الـ SMTP رفض الإيميل';
+            } else {
+                $log['sent'][] = $name;
+            }
+        } catch (Throwable $e) {
+            $log['failed'][$name] = mb_substr($e->getMessage(), 0, 150);
+        }
+        if (function_exists('add_notification') && add_notification(['description' => 'dse_kpi_notification', 'touserid' => $sid, 'link' => 'dse_kpi/staff/' . $sid,
+            'additional_data' => serialize(['📋 عندك ' . count($secs) . ' حاجة متأخرة بتنقّص الـ KPI — شوف الإيميل'])]) && function_exists('pusher_trigger_notification')) {
+            pusher_trigger_notification([$sid]);
+        }
+    }
+    if ($summary && !$only_to) {
+        $html = '<div dir="rtl" style="font-family:Tahoma,Arial;line-height:1.8"><h3 style="margin:0 0 6px">👀 مين عنده حاجات متأخرة النهارده</h3><ul>' . implode('', $summary) . '</ul>'
+            . '<p style="color:#64748b">كل واحد وصله إيميل بالتفاصيل. <a href="' . admin_url('dse_kpi') . '">📊 لوحة الـ KPI</a></p></div>';
+        $ids = array_filter(array_map('intval', preg_split('/[\s,;]+/', (string) (get_option('dse_kpi_todo_manager_ids') ?: '1'))));
+        if ($ids) {
+            foreach ($CI->db->query('SELECT email FROM ' . db_prefix() . 'staff WHERE active = 1 AND staffid IN (' . implode(',', $ids) . ')')->result_array() as $m) {
+                if (method_exists($CI->emails_model, 'send_simple_email') && filter_var((string) $m['email'], FILTER_VALIDATE_EMAIL)) {
+                    $CI->emails_model->send_simple_email($m['email'], '👀 ' . count($summary) . ' موظف عندهم حاجات متأخرة النهارده', $html);
+                }
+            }
+        }
+    }
+    update_option('dse_kpi_todo_log', json_encode($log, JSON_UNESCAPED_UNICODE));
+    return $log;
 }

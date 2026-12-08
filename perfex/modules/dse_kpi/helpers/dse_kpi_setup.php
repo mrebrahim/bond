@@ -80,6 +80,8 @@ if (!function_exists('dse_kpi_schema')) {
             'dse_kpi_rating_escalate_days' => '5',
             'dse_kpi_manual_reminder_ids' => '1,2,3', // مين يوصله تذكير التقييم اليدوي: إبراهيم · مينا · ميلاد
             'dse_kpi_manual_reminder_days' => '3,0',  // قبل نهاية الشهر بكام يوم (0 = آخر يوم)
+            'dse_kpi_todo_hour'    => '9',        // "مهامك النهارده" لكل موظف (كل يوم شغل)
+            'dse_kpi_todo_manager_ids' => '1',    // ملخص "مين متأخر" للمدير
             'dse_kpi_report_ids'   => '1',        // مين يوصله لوحة كل الموظفين كل أحد
             'dse_kpi_last_report'  => '',
         ];
@@ -103,7 +105,7 @@ if (!function_exists('dse_kpi_schema')) {
     function dse_kpi_ensure_schema($force = false)
     {
         $CI = &get_instance();
-        if (!$force && get_option('dse_kpi_schema_version') === '8') {
+        if (!$force && get_option('dse_kpi_schema_version') === '9') {
             return;
         }
         $driver = ($CI->db->dbdriver ?? 'mysqli') === 'sqlite' ? 'sqlite' : 'mysql';
@@ -130,6 +132,6 @@ if (!function_exists('dse_kpi_schema')) {
             update_option('dse_kpi_ratings_since', date('Y-m-d H:i:s'));
             dse_kpi_close_old_rating_alerts();
         }
-        update_option('dse_kpi_schema_version', '8');
+        update_option('dse_kpi_schema_version', '9');
     }
 }

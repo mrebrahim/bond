@@ -1192,6 +1192,165 @@ class Dse_kpi_model extends App_Model
         return ['subject' => $subject, 'html' => $h, 'count' => count($rows), 'clients' => count($by), 'oldest' => $oldest];
     }
 
+    // =================================================================
+    // مهام النهارده: اللي متأخر على كل موظف وهينقّص الـ KPI بتاعه
+    // =================================================================
+    /**
+     * [['title' => ..., 'impact' => 'المؤشر — بينقص كام', 'items' => [html…], 'level' => red|yellow]]
+     * فاضي = مفيش حاجة متأخرة عليه.
+     */
+    public function todo($sid)
+    {
+        $this->ensure_schema();
+        $role  = $this->staff_roles()[(int) $sid] ?? null;
+        if (!$role) {
+            return [];
+        }
+        $today = $this->today();
+        $out   = [];
+        $w     = $this->weights($role);
+        $pct   = function ($k) use ($w) { return isset($w[$k]) ? ' (' . (float) $w[$k] . '% من الـ KPI)' : ''; };
+        // 1) التاسكات المتأخرة والنهارده
+        $late = $now = [];
+        foreach ($this->staff_tasks($sid, date('Y-m-d', strtotime($today) - 60 * 86400), $today) as $t) {
+            if ($this->finished($t) || $this->instant($t)) {
+                continue;
+            }
+            $orig = substr((string) ($t['original_due'] ?: $t['duedate']), 0, 10);
+            if ($orig < $today) {
+                $d      = $this->days_between($orig, $today);
+                $late[] = html_escape($t['name']) . ' — كان ميعادها ' . dse_kpi_day($orig) . ' <b style="color:#b91c1c">(متأخرة ' . $d . ' يوم · −' . min(100, 25 * $d) . ')</b>';
+            } elseif ($orig === $today) {
+                $now[] = html_escape($t['name']);
+            }
+        }
+        if ($late) {
+            $out[] = ['title' => '⛔ تاسكات متأخرة (' . count($late) . ')', 'impact' => 'الالتزام بالديدلاين' . $pct('deadline') . ' — كل يوم تأخير −25', 'items' => $late, 'level' => 'red'];
+        }
+        if ($now) {
+            $out[] = ['title' => '⏰ تاسكات ميعادها النهارده (' . count($now) . ')', 'impact' => 'خلّصها وعلّمها Complete النهارده', 'items' => $now, 'level' => 'yellow'];
+        }
+        // 2) خطة اليوم: امبارح اتعملت قبل الساعة؟
+        if (isset($w['plan_morning']) && $this->has('tasks')) {
+            $hour = (int) $this->opt('dse_kpi_morning_hour', 11);
+            $off  = array_map('intval', array_filter(explode(',', (string) $this->opt('dse_kpi_weekend', '5,6')), 'strlen'));
+            $y    = strtotime($today);
+            do { $y -= 86400; } while (in_array((int) date('w', $y), $off, true));
+            $yd   = date('Y-m-d', $y);
+            $had  = $this->row('SELECT t.id FROM ' . $this->tbl('tasks') . ' t JOIN ' . $this->tbl('task_assigned') . ' a ON a.taskid = t.id WHERE a.staffid = ? AND t.dateadded BETWEEN ? AND ? LIMIT 1',
+                [(int) $sid, $yd . ' 00:00:00', $yd . ' ' . sprintf('%02d', $hour - 1) . ':59:59']);
+            $items = [];
+            if (!$had) {
+                $items[] = 'امبارح (' . dse_kpi_day($yd) . ') ماتعملتش تاسكات قبل الساعة ' . $hour . ' — اليوم ده اتحسب عليك';
+            }
+            $items[] = 'اعمل تاسكات النهارده على Perfex <b>قبل الساعة ' . $hour . '</b> (بميعاد ومتعيّنة عليك)';
+            $out[] = ['title' => '🗓 خطة اليوم', 'impact' => 'خطة اليوم اتكتبت الصبح' . $pct('plan_morning'), 'items' => $items, 'level' => $had ? 'yellow' : 'red'];
+        }
+        // 3) المحتوى (مادونا): الخطط · السكربتات · اللي لازم ينزل النهارده
+        if (isset($w['plans_on_time']) && $this->has('dse_content_plans') && $this->db->field_exists('due_date', $this->tbl('dse_content_plans'))) {
+            $items = [];
+            foreach ($this->rows('SELECT p.clientid, p.month, p.due_date, p.review_status, p.review_note FROM ' . $this->tbl('dse_content_plans') . " p WHERE p.review_status IN ('requested','returned') AND p.due_date IS NOT NULL AND p.month >= ?
+                AND EXISTS (SELECT 1 FROM " . $this->tbl('dse_packages') . " k WHERE k.clientid = p.clientid AND k.status IN ('active','pending')) ORDER BY p.due_date", [date('Y-m', $this->t())]) as $r) {
+                if ($r['review_status'] === 'returned') {
+                    $items[] = $this->company($r['clientid']) . ' — خطة ' . $r['month'] . ' رجعت بتعديل' . ($r['review_note'] ? ': ' . html_escape($r['review_note']) : '');
+                } elseif ($r['due_date'] < $today) {
+                    $d       = $this->days_between($r['due_date'], $today);
+                    $items[] = $this->company($r['clientid']) . ' — خطة ' . $r['month'] . ' <b style="color:#b91c1c">متأخرة ' . $d . ' يوم (−' . min(100, 20 * $d) . ')</b>';
+                } elseif ($r['due_date'] <= date('Y-m-d', strtotime($today) + 86400)) {
+                    $items[] = $this->company($r['clientid']) . ' — خطة ' . $r['month'] . ' ميعادها ' . ($r['due_date'] === $today ? 'النهارده' : 'بكرة');
+                }
+            }
+            if ($items) {
+                $out[] = ['title' => '📝 خطط العملاء الشهرية (' . count($items) . ')', 'impact' => 'خطط العملاء في ميعادها' . $pct('plans_on_time') . ' — كل يوم تأخير −20', 'items' => $items, 'level' => 'red'];
+            }
+        }
+        if (isset($w['scripts_ready']) && $this->has('dse_content_items')) {
+            $items = [];
+            foreach ($this->rows('SELECT clientid, publish_date, topic FROM ' . $this->tbl('dse_content_items') . " WHERE publish_date BETWEEN ? AND ? AND (script IS NULL OR script = '') ORDER BY publish_date",
+                [$today, date('Y-m-d', strtotime($today) + 2 * 86400)]) as $r) {
+                $items[] = $this->company($r['clientid']) . ' ' . dse_kpi_day($r['publish_date']) . ($r['topic'] ? ' — ' . html_escape($r['topic']) : '') . ': من غير سكربت';
+            }
+            if ($items) {
+                $out[] = ['title' => '✍️ مواضيع من غير سكربت (خلال يومين)', 'impact' => 'السكربتات جاهزة' . $pct('scripts_ready'), 'items' => $items, 'level' => 'yellow'];
+            }
+        }
+        if (isset($w['posts_on_time']) && $this->studio && method_exists($this->studio, 'due_today')) {
+            $items = [];
+            foreach ($this->studio->due_today() as $d) {
+                if (!$d['done']) {
+                    $items[] = html_escape($d['company']) . ' — ' . (function_exists('dse_post_types') ? (dse_post_types()[$d['type']]['label'] ?? $d['type']) : $d['type']);
+                }
+            }
+            if ($items) {
+                $out[] = ['title' => '🎬 لازم ينزل النهارده (' . count($items) . ')', 'impact' => 'البوستات نزلت في مواعيدها' . $pct('posts_on_time') . ' — سجّله في "نزل على السوشيال"', 'items' => $items, 'level' => 'yellow'];
+            }
+        }
+        // 4) متابعة العملاء (مارينا): التقييمات · التنبيهات · المتابعة الأسبوعية
+        if (isset($w['ratings_logged'])) {
+            $d = $this->morning_digest();
+            if ($d) {
+                $out[] = ['title' => '⭐ فيديوهات من غير رأي العميل (' . $d['count'] . ' · ' . $d['clients'] . ' عميل)', 'impact' => 'تقييمات العملاء اتسجلت خلال يومين' . $pct('ratings_logged') . ' — زنّي عليهم، الرسالة الجاهزة لكل عميل تحت', 'items' => [], 'html' => $d['html'], 'level' => $d['oldest'] >= 2 ? 'red' : 'yellow'];
+            }
+        }
+        if (isset($w['alerts_24h']) && $this->has('dse_alerts')) {
+            $items = [];
+            foreach ($this->rows('SELECT clientid, message, created_at FROM ' . $this->tbl('dse_alerts') . " WHERE handled_at IS NULL AND created_at <= ?
+                AND alert_key NOT IN ('wa_down','wa_up','rating_missing','rating_ask','plan_review','plan_returned') ORDER BY created_at LIMIT 30", [date('Y-m-d H:i:s', $this->t() - 86400)]) as $r) {
+                $items[] = ($r['clientid'] ? '<b>' . html_escape($this->company($r['clientid'])) . '</b>: ' : '') . html_escape(mb_substr($r['message'], 0, 90)) . ' <span style="color:#b91c1c">(من ' . $this->days_between($r['created_at'], $today) . ' يوم)</span>';
+            }
+            if ($items) {
+                $out[] = ['title' => '🔔 تنبيهات عدّى عليها 24 ساعة ومتقفلتش (' . count($items) . ')', 'impact' => 'التنبيهات اتقفلت خلال 24 ساعة' . $pct('alerts_24h') . ' — اقفلها واكتب حصل إيه', 'items' => $items, 'level' => 'red'];
+            }
+        }
+        if (isset($w['client_followup']) && $this->has('dse_packages')) {
+            $ws    = strtotime($today);
+            while ((int) date('w', $ws) !== 0) { $ws -= 86400; } // من الأحد
+            $items = [];
+            foreach ($this->active_clients($this->period_of()) as $c) {
+                if (!$this->touched($sid, $c['clientid'], date('Y-m-d', $ws), $today . ' 23:59:59')) {
+                    $items[] = $this->company($c['clientid']);
+                }
+            }
+            if ($items && (int) date('w', strtotime($today)) >= 2) { // من التلات: لسه فيه وقت في الأسبوع
+                $out[] = ['title' => '📞 عملاء لسه ماتابعتهمش الأسبوع ده (' . count($items) . ')', 'impact' => 'متابعة كل عميل أسبوعيًا' . $pct('client_followup') . ' — ملاحظة · مكالمة · رسالة · حجز · تنبيه اتقفل', 'items' => [implode(' · ', array_map('html_escape', $items))], 'level' => 'yellow'];
+            }
+        }
+        // 5) التيم ليدر / HR: مين متأخر في التيم
+        if (isset($w['team_deadline']) || isset($w['company_deadline'])) {
+            $items = [];
+            foreach ($this->staff_roles() as $m => $r) {
+                if ($m === (int) $sid || (isset($w['team_deadline']) && !isset($w['company_deadline']) && $r !== 'production')) {
+                    continue;
+                }
+                $n = 0;
+                foreach ($this->staff_tasks($m, date('Y-m-d', strtotime($today) - 60 * 86400), date('Y-m-d', strtotime($today) - 86400)) as $t) {
+                    $n += !$this->finished($t) && !$this->instant($t) ? 1 : 0;
+                }
+                if ($n) {
+                    $items[] = $this->name($m) . ': ' . $n . ' تاسك متأخرة';
+                }
+            }
+            if ($items) {
+                $out[] = ['title' => '👥 متأخرات التيم', 'impact' => (isset($w['team_deadline']) ? 'ديدلاين التيم' . $pct('team_deadline') : 'متابعة تاسكات الشركة' . $pct('company_deadline')) . ' — تابع معاهم', 'items' => $items, 'level' => 'yellow'];
+            }
+        }
+        return $out;
+    }
+
+    public function todo_html($sid, array $sections)
+    {
+        $h = '<div dir="rtl" style="font-family:Tahoma,Arial;line-height:1.8;max-width:700px"><h3 style="margin:0">📋 صباح الخير يا ' . html_escape($this->name($sid)) . '</h3>'
+            . '<p style="margin:2px 0 10px;color:#475569">الحاجات دي <b>بتنقّص الـ KPI بتاعك</b> لو متعملتش — السيستم بيفكّرك عشان متشيلش هم. خلّصها النهارده.</p>';
+        foreach ($sections as $s) {
+            $c  = $s['level'] === 'red' ? '#b91c1c' : '#b45309';
+            $h .= '<div style="border-inline-start:4px solid ' . $c . ';background:#f8fafc;border-radius:8px;padding:8px 12px;margin:10px 0">'
+                . '<b style="color:' . $c . '">' . $s['title'] . '</b><div style="font-size:12px;color:#64748b">📉 ' . $s['impact'] . '</div>'
+                . ($s['items'] ? '<ul style="margin:6px 0 0;padding-inline-start:18px">' . implode('', array_map(function ($i) { return '<li>' . $i . '</li>'; }, $s['items'])) . '</ul>' : '')
+                . (!empty($s['html']) ? '<div style="margin-top:6px">' . $s['html'] . '</div>' : '') . '</div>';
+        }
+        return $h . '<p><a href="' . (function_exists('admin_url') ? admin_url('dse_kpi/staff/' . (int) $sid) : '') . '">📊 شوف الـ KPI بتاعك</a></p></div>';
+    }
+
     /** ابدأ التقييمات من دلوقتي (الأدمن) — اللي نزل قبل كده بيختفي وتنبيهاته بتتقفل */
     public function restart_ratings()
     {

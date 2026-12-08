@@ -5,7 +5,7 @@ defined('BASEPATH') or exit('No direct script access allowed');
 /*
 Module Name: Digital Solution — الاستوديو والباقات
 Description: رصيد الباقات، حجز الاستوديو، السكربتات والنشر، جروبات واتساب العملاء (Evolution API)، وتنبيه العميل اللي مابيصوّرش.
-Version: 2.2.1
+Version: 2.2.2
 Requires at least: 3.0.*
 Author: Digital Solution
 */
@@ -123,7 +123,8 @@ function dse_studio_cron()
         if ((int) date('G') >= 9 && !in_array((int) date('w'), $off, true) && get_option('dse_plan_digest_day') !== date('Y-m-d')) {
             update_option('dse_plan_digest_day', date('Y-m-d'));
             $CI->dse_studio_model->request_backlog_plans(2);
-            $d = $CI->dse_studio_model->plan_digest();
+            // لو بلاجين الـ KPI شغالة، الخطط جوه إيميل "مهامك النهارده" بتاعها ← منبعتش إيميل تاني
+            $d = defined('DSE_KPI_MODULE_NAME') ? null : $CI->dse_studio_model->plan_digest();
             $ps = $CI->dse_studio_model->plan_staff_id();
             if ($d && $ps) {
                 $s = $CI->db->query('SELECT staffid, email FROM ' . db_prefix() . 'staff WHERE active = 1 AND staffid = ?', [$ps])->row_array();

@@ -27,6 +27,8 @@
         <div class="form-group"><label>أيام الإجازة (0 الأحد · 5 الجمعة · 6 السبت)</label><input name="dse_kpi_weekend" value="<?= $o('dse_kpi_weekend', '5,6'); ?>" class="form-control" dir="ltr"></div>
         <div class="form-group"><label>المديرين: يشوفوا كل الموظفين ويسجّلوا تقييمات العملاء (أرقام الموظفين)</label><input name="dse_kpi_managers" value="<?= $o('dse_kpi_managers', '1,2,3,16'); ?>" class="form-control" dir="ltr"></div>
         <div class="form-group"><label>مين يوصله إيميل الصبح "اسأل العملاء عن الفيديوهات اللي نزلت امبارح" (أرقام الموظفين)</label><input name="dse_kpi_rating_ask_ids" value="<?= $o('dse_kpi_rating_ask_ids', '16'); ?>" class="form-control" dir="ltr"></div>
+        <div class="form-group"><label>"مهامك النهارده" الساعة · وملخص "مين متأخر" لمين</label>
+          <div style="display:flex;gap:6px"><input name="dse_kpi_todo_hour" value="<?= $o('dse_kpi_todo_hour', '9'); ?>" class="form-control" style="max-width:90px"><input name="dse_kpi_todo_manager_ids" value="<?= $o('dse_kpi_todo_manager_ids', '1'); ?>" class="form-control" dir="ltr"></div></div>
         <div class="form-group"><label>ساعات تذكير "زنّي على العملاء" (مفصولة بفاصلة)</label><input name="dse_kpi_rating_ask_hours" value="<?= $o('dse_kpi_rating_ask_hours', '9,14'); ?>" class="form-control" dir="ltr"></div>
         <div class="form-group"><label>لو فيديو عدّى عليه كام يوم من غير تقييم ← يتبعت لمين (الأيام · الأرقام)</label>
           <div style="display:flex;gap:6px"><input name="dse_kpi_rating_escalate_days" value="<?= $o('dse_kpi_rating_escalate_days', '5'); ?>" class="form-control" style="max-width:90px"><input name="dse_kpi_rating_escalate_ids" value="<?= $o('dse_kpi_rating_escalate_ids', '1'); ?>" class="form-control" dir="ltr"></div></div>
@@ -68,6 +70,7 @@
   <div class="panel_s mtop20" id="emails"><div class="panel-body">
     <h4 class="tw-font-semibold" style="margin-top:0">📧 الإيميلات</h4>
     <ul class="small" style="padding-inline-start:18px">
+      <li><b>📋 مهامك النهارده:</b> كل يوم شغل الساعة <?= (int) (get_option('dse_kpi_todo_hour') ?: 9); ?> ← كل موظف عليه حاجة متأخرة بتنقّص الـ KPI (تاسكات · خطة اليوم · خطط العملاء · سكربتات · بوستات النهارده · تقييمات العملاء · تنبيهات · متابعة العملاء · متأخرات التيم) — وملخص "مين متأخر" لـ <?= html_escape(get_option('dse_kpi_todo_manager_ids') ?: '1'); ?>.</li>
       <li><b>كارت كل موظف:</b> كل <b>أحد</b> من الساعة 9 الصبح ← لإيميل الموظف في Perfex (الموظفين اللي ليهم دور فوق).</li>
       <li><b>لوحة كل الموظفين:</b> نفس الميعاد ← للأرقام اللي في "مين يوصله لوحة كل الموظفين".</li>
       <li><b>تذكير التقييم اليدوي:</b> قبل نهاية الشهر بـ 3 أيام وآخر يوم الساعة 9 ← لمين في "تذكير التقييم اليدوي" (لو فيه حد لسه متقيّمش).</li>
@@ -84,7 +87,17 @@
         <?php foreach ($lg['skipped'] as $n => $why) { ?><div class="text-warning">⚠️ <?= html_escape($n); ?>: <?= html_escape($why); ?></div><?php } ?>
       </div>
     <?php } else { ?><p class="small text-muted">لسه مفيش إيميلات اتبعتت.</p><?php } ?>
+    <?php $tl = json_decode((string) get_option('dse_kpi_todo_log'), true); ?>
+    <?php if ($tl) { ?>
+      <div class="small mtop10" style="background:#f8fafc;border-radius:8px;padding:10px"><b>آخر "مهام النهارده":</b> <?= date('d/m/Y H:i', strtotime($tl['at'])); ?>
+        <?php if ($tl['sent']) { ?><div class="text-success">✅ اتبعت لـ: <?= html_escape(implode(' · ', $tl['sent'])); ?></div><?php } ?>
+        <?php if ($tl['clear']) { ?><div class="text-muted">👍 مفيش حاجة متأخرة على: <?= html_escape(implode(' · ', $tl['clear'])); ?></div><?php } ?>
+        <?php foreach ($tl['failed'] as $n => $why) { ?><div class="text-danger">❌ <?= html_escape($n); ?>: <?= html_escape($why); ?></div><?php } ?>
+      </div>
+    <?php } ?>
     <div class="mtop10">
+      <?= form_open(admin_url('dse_kpi/todo_now'), ['class' => 'inline-block']); ?><input type="hidden" name="test" value="1"><button class="btn btn-default btn-sm">📋 ابعتلي مهامي أنا تجربة</button><?= form_close(); ?>
+      <?= form_open(admin_url('dse_kpi/todo_now'), ['class' => 'inline-block', 'onsubmit' => "return confirm('تبعت \"مهام النهارده\" لكل الموظفين دلوقتي؟')"]); ?><button class="btn btn-warning btn-sm">📋 ابعت مهام النهارده للكل دلوقتي</button><?= form_close(); ?>
       <?= form_open(admin_url('dse_kpi/send_now'), ['class' => 'inline-block']); ?><input type="hidden" name="test" value="1"><button class="btn btn-default btn-sm">✉️ ابعتلي أنا تجربة</button><?= form_close(); ?>
       <?= form_open(admin_url('dse_kpi/send_now'), ['class' => 'inline-block', 'onsubmit' => "return confirm('تبعت كارت الـ KPI لكل الموظفين دلوقتي؟')"]); ?><button class="btn btn-primary btn-sm">📧 ابعت الكروت لكل الموظفين دلوقتي</button><?= form_close(); ?>
     </div>
