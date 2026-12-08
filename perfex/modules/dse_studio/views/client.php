@@ -60,7 +60,7 @@ $inv_name = function ($i) { return function_exists('format_invoice_number') ? fo
       <!-- ===== الباقات والدفع ===== -->
       <div class="col-md-12">
         <div class="panel_s"><div class="panel-body">
-          <h4 class="bold tw-mt-0">📦 الباقات والدفع</h4>
+          <h4 class="bold tw-mt-0" id="packages">📦 الباقات والدفع</h4>
           <?php foreach ($packages as $p) {
               $open   = in_array($p['status'], ['pending', 'active'], true);
               $pinv   = $pkg_invoices[$p['id']];
@@ -379,7 +379,7 @@ $inv_name = function ($i) { return function_exists('format_invoice_number') ? fo
         <!-- ===== الحجز ===== -->
         <?php if ($can_book) { ?>
         <div class="panel_s"><div class="panel-body">
-          <h5 class="bold">📅 احجز جلسة</h5>
+          <h5 class="bold" id="book">📅 احجز جلسة</h5>
           <?= form_open(admin_url('dse_studio/book/' . $cid)); ?>
             <div class="row">
               <div class="col-xs-6 form-group"><label>الميعاد</label><input type="datetime-local" name="start_at" class="form-control" required></div>

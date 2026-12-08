@@ -3404,4 +3404,123 @@ class Dse_studio_model extends App_Model
         }
         return $out;
     }
+
+    /**
+     * لوحة العملاء (الصفحة الرئيسية): سطر واحد لكل عميل فيه 3 حاجات — المحتوى · الفلوس · الباقة.
+     * كل خانة: ['level' => red|yellow|ok|none, 'text' => جملة واحدة]. الترتيب: الأخطر فوق.
+     * نفس الحسابات اللي في "محتاج ييجي يصوّر" و"مستنيين تجديد" والأقساط — من غير ما يتكرر العميل.
+     */
+    public function client_board(array $runway = null)
+    {
+        $runway = $runway ?? $this->content_runway();
+        $gap    = (int) ($this->opt('dse_film_gap_days', 7) ?: 7);
+        $today  = $this->today();
+        $rows   = [];
+        $row    = function ($cid) use (&$rows) {
+            if (!isset($rows[$cid])) {
+                $c = $this->client($cid);
+                $rows[$cid] = ['clientid' => (int) $cid, 'company' => $c['company'], 'group' => (bool) $c['wa_group_jid'],
+                    'content' => ['level' => 'none', 'text' => '—'], 'money' => ['level' => 'ok', 'text' => 'خالص'], 'renewal' => ['level' => 'none', 'text' => '—'],
+                    'owed' => 0.0, 'actions' => []];
+            }
+            return $cid;
+        };
+        // 1) الباقات الشغالة والمستنية الدفع ← الفلوس + الباقة
+        foreach ($this->rows('SELECT * FROM ' . $this->tbl('dse_packages') . " WHERE status IN ('pending','active') ORDER BY end_date") as $p) {
+            $cid  = $row($p['clientid']);
+            $paid = $this->package_paid_amount($p);
+            $owed = max(0, (float) $p['price'] - $paid);
+            $r    = &$rows[$cid];
+            if ($p['status'] === 'pending') {
+                $r['money'] = ['level' => 'red', 'text' => 'الباقة مستنية الدفع' . ($owed > 0.5 ? ' — عليه ' . dse_money($owed) : '')];
+                $r['owed'] += $owed;
+            } elseif ($owed > 0.5) {
+                $r['owed'] += $owed;
+                $next = null;
+                $late = null;
+                foreach ($this->package_installments($p['id']) as $x) {
+                    if (in_array($x['state'], ['overdue', 'due'], true) && !$late) {
+                        $late = $x;
+                    } elseif (in_array($x['state'], ['upcoming', 'partial'], true) && !$next) {
+                        $next = $x;
+                    }
+                }
+                if ($late) {
+                    $r['money'] = ['level' => 'red', 'text' => ($late['state'] === 'due' ? 'قسط النهارده' : 'قسط متأخر ' . (-(int) $late['days']) . ' يوم') . ' — ' . dse_money($late['unpaid']) . ' · عليه ' . dse_money($r['owed'])];
+                } elseif ($r['money']['level'] !== 'red') {
+                    $r['money'] = ['level' => 'yellow', 'text' => 'عليه ' . dse_money($r['owed']) . ($next ? ' · القسط الجاي ' . dse_day($next['due_date']) : '')];
+                }
+            }
+            if ($p['status'] === 'active') {
+                $left = (int) round((strtotime($p['end_date']) - strtotime($today)) / 86400);
+                $soon = max(0, (int) $this->opt('dse_renewal_days_before', 7));
+                $r['renewal'] = $left < 0
+                    ? ['level' => 'yellow', 'text' => 'في فترة السماح (خلصت ' . dse_day($p['end_date']) . ')']
+                    : ($left <= $soon ? ['level' => 'yellow', 'text' => 'بتخلص ' . ($left === 0 ? 'النهارده' : 'بعد ' . $left . ' يوم') . ' (' . dse_day($p['end_date']) . ')']
+                        : ['level' => 'ok', 'text' => 'شغالة لحد ' . dse_day($p['end_date'])]);
+            } elseif ($r['renewal']['level'] === 'none') {
+                $r['renewal'] = ['level' => 'ok', 'text' => 'هتبدأ بعد الدفع'];
+            }
+            unset($r);
+        }
+        // 2) خلصت ومجددش (من صفحة مستنيين تجديد)
+        foreach ($this->renewals('open') as $x) {
+            if (!$x['ended']) {
+                continue; // "هتخلص قريب" اتحسبت فوق
+            }
+            $cid = $row($x['clientid']);
+            if ($rows[$cid]['renewal']['level'] === 'ok' || $rows[$cid]['renewal']['level'] === 'none') {
+                $rows[$cid]['renewal'] = ['level' => 'red', 'text' => 'خلصت من ' . (int) $x['days'] . ' يوم ومجددش' . ($x['renewal_status'] ? ' · ' . (['contacted' => 'اتكلمنا', 'later' => 'هيرد بعدين'][$x['renewal_status']] ?? '') : '')];
+                $rows[$cid]['renewal_ask'] = true;
+            }
+        }
+        // 3) المحتوى (نفس "مين محتاج ييجي يصوّر")
+        foreach ($runway as $x) {
+            if (!isset($rows[$x['clientid']])) {
+                $row($x['clientid']);
+            }
+            $need = !$x['next_session'] && $x['reels_left'] > 0 && ($x['ready'] <= 0 || $x['days_left'] <= 7 || $x['days_since_film'] >= $gap);
+            $film = $x['last_film'] ? 'مصوّرش من ' . (int) $x['days_since_film'] . ' يوم' : 'لسه مصوّرش';
+            if ($x['next_session']) {
+                $c = ['level' => 'ok', 'text' => '📅 تصوير ' . dse_day($x['next_session'])];
+            } elseif ($x['reels_left'] <= 0) {
+                $c = ['level' => 'ok', 'text' => 'رصيد ' . $x['type_name'] . ' خلص'];
+            } elseif ($need && $x['ready'] <= 0) {
+                $c = ['level' => 'red', 'text' => 'المحتوى خلص — ' . $film . ' · فاضله ' . dse_num($x['reels_left']) . ' ' . $x['unit']];
+            } elseif ($need) {
+                $c = ['level' => 'yellow', 'text' => ($x['ready'] > 0 ? 'يكفي ' . ($x['runout'] ? 'لحد ' . dse_day($x['runout']) : (int) $x['days_left'] . ' يوم') : '') . ($x['days_since_film'] >= $gap ? ' · ' . $film : '')];
+            } else {
+                $c = ['level' => 'ok', 'text' => 'فيه محتوى' . ($x['runout'] ? ' لحد ' . dse_day($x['runout']) : ($x['ready'] > 0 ? ' لـ ' . (int) $x['days_left'] . ' يوم' : ''))];
+            }
+            $c['text'] = trim($c['text'], ' ·');
+            $cur = $rows[$x['clientid']]['content'];
+            $rank = ['none' => 0, 'ok' => 1, 'yellow' => 2, 'red' => 3];
+            if ($rank[$c['level']] >= $rank[$cur['level']]) { // لو العميل عنده ريلز وبودكاست: الأخطر يظهر
+                $rows[$x['clientid']]['content'] = $c;
+            }
+        }
+        // ترتيب: الأحمر الأكتر فوق ← الأصفر ← الاسم
+        $out = array_values($rows);
+        foreach ($out as &$r) {
+            $red = 0;
+            $yel = 0;
+            foreach (['content', 'money', 'renewal'] as $k) {
+                $red += $r[$k]['level'] === 'red' ? 1 : 0;
+                $yel += $r[$k]['level'] === 'yellow' ? 1 : 0;
+            }
+            $r['score'] = $red * 10 + $yel;
+            $r['all_ok'] = $red + $yel === 0;
+        }
+        unset($r);
+        usort($out, function ($a, $b) { return [$b['score'], $a['company']] <=> [$a['score'], $b['company']]; });
+        $counts = ['content' => 0, 'money' => 0, 'owed' => 0.0, 'renewal' => 0, 'ok' => 0];
+        foreach ($out as $r) {
+            $counts['content'] += in_array($r['content']['level'], ['red', 'yellow'], true) ? 1 : 0;
+            $counts['money']   += in_array($r['money']['level'], ['red', 'yellow'], true) ? 1 : 0;
+            $counts['owed']    += $r['owed'];
+            $counts['renewal'] += in_array($r['renewal']['level'], ['red', 'yellow'], true) ? 1 : 0;
+            $counts['ok']      += $r['all_ok'] ? 1 : 0;
+        }
+        return ['rows' => $out, 'counts' => $counts];
+    }
 }

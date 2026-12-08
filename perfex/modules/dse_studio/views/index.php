@@ -1,50 +1,99 @@
 <?php defined('BASEPATH') or exit('No direct script access allowed'); ?>
 <?php init_head(); ?>
+<?php
+$cnt = $board['counts'];
+$lv  = ['red' => ['#fef2f2', '#b91c1c', '🔴'], 'yellow' => ['#fffbeb', '#b45309', '🟡'], 'ok' => ['#f0fdf4', '#15803d', '✅'], 'none' => ['transparent', '#94a3b8', '']];
+$cell = function ($c) use ($lv) {
+    $l = $lv[$c['level']];
+    return '<span class="dse-pill" style="background:' . $l[0] . ';color:' . $l[1] . '">' . ($l[2] ? $l[2] . ' ' : '') . html_escape($c['text']) . '</span>';
+};
+?>
+<style>
+.dse-home .cards{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:14px}
+.dse-home .card{background:#fff;border:2px solid #e5e7eb;border-radius:14px;padding:14px;cursor:pointer;text-align:center;transition:.15s;user-select:none}
+.dse-home .card:hover{border-color:#94a3b8}
+.dse-home .card.on{border-color:#4f46e5;box-shadow:0 0 0 3px #e0e7ff}
+.dse-home .card .n{font-size:30px;font-weight:700;line-height:1.1}
+.dse-home .card .t{font-size:14px;color:#334155;margin-top:2px}
+.dse-home .card .s{font-size:12px;color:#64748b}
+.dse-home .board{width:100%;border-collapse:separate;border-spacing:0}
+.dse-home .board th{font-size:12px;color:#64748b;font-weight:600;padding:8px;border-bottom:1px solid #e5e7eb;text-align:right}
+.dse-home .board td{padding:10px 8px;border-bottom:1px solid #f1f5f9;vertical-align:middle}
+.dse-home .dse-pill{display:inline-block;border-radius:8px;padding:4px 8px;font-size:13px;line-height:1.5}
+.dse-home .acts a,.dse-home .acts button{margin:2px 0 2px 4px}
+.dse-home .today{display:flex;gap:8px;flex-wrap:wrap;align-items:center;background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:10px 12px;margin-bottom:14px}
+.dse-home .today .s{background:#eef2ff;border-radius:8px;padding:4px 10px;font-size:13px}
+.dse-home .top{display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between;margin-bottom:12px}
+@media (max-width:767px){
+  .dse-home .cards{grid-template-columns:repeat(2,1fr)}
+  .dse-home .board thead{display:none}
+  .dse-home .board tr{display:block;background:#fff;border:1px solid #e5e7eb;border-radius:12px;margin-bottom:10px;padding:8px}
+  .dse-home .board td{display:block;border:0;padding:4px 6px}
+  .dse-home .board td[data-l]:before{content:attr(data-l);display:block;font-size:11px;color:#94a3b8}
+}
+</style>
 <div id="wrapper">
-  <div class="content dse">
-    <div class="row">
-      <div class="col-md-12">
-        <h4 class="tw-font-semibold tw-mb-3"><i class="fa fa-video-camera"></i> <?= _l('dse_studio'); ?></h4>
+  <div class="content dse dse-home">
+    <div class="top">
+      <h4 class="tw-font-semibold" style="margin:0"><i class="fa fa-video-camera"></i> <?= _l('dse_studio'); ?></h4>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+        <select class="form-control selectpicker" data-live-search="true" data-width="220px" onchange="if(this.value){location.href='<?= admin_url('dse_studio/client/'); ?>'+this.value}">
+          <option value="">🔍 افتح عميل…</option>
+          <?php foreach ($clients as $c) { ?><option value="<?= (int) $c['userid']; ?>"><?= html_escape($c['company']); ?> — <?= dse_client_code($c['userid']); ?></option><?php } ?>
+        </select>
+        <a class="btn btn-default btn-sm" href="<?= admin_url('dse_studio/calendar'); ?>">📅 الكالندر</a>
+        <a class="btn btn-<?= $alerts ? 'danger' : 'default'; ?> btn-sm" href="<?= admin_url('dse_studio/alerts'); ?>">🔔 التنبيهات (<?= (int) $alerts; ?>)</a>
+        <a class="btn btn-default btn-sm" href="<?= admin_url('dse_studio/outbox'); ?>">💬 الواتساب</a>
       </div>
+    </div>
 
-      <div class="col-md-4">
-        <div class="panel_s"><div class="panel-body">
-          <h5 class="bold">افتح عميل</h5>
-          <select class="form-control selectpicker" data-live-search="true" onchange="if(this.value){location.href='<?= admin_url('dse_studio/client/'); ?>'+this.value}">
-            <option value="">اختار العميل…</option>
-            <?php foreach ($clients as $c) { ?>
-              <option value="<?= (int) $c['userid']; ?>"><?= html_escape($c['company']); ?> — <?= dse_client_code($c['userid']); ?></option>
-            <?php } ?>
-          </select>
-          <hr>
-          <a class="btn btn-default btn-block" href="<?= admin_url('dse_studio/calendar'); ?>">📅 كالندر الاستوديو</a>
-          <a class="btn btn-<?= $alerts ? 'danger' : 'default'; ?> btn-block" href="<?= admin_url('dse_studio/alerts'); ?>">🔔 التنبيهات (<?= (int) $alerts; ?>)</a>
-          <a class="btn btn-default btn-block" href="<?= admin_url('dse_studio/outbox'); ?>">💬 رسايل الواتساب</a>
-          <a class="btn btn-<?= !empty($renewals) ? 'warning' : 'default'; ?> btn-block" href="<?= admin_url('dse_studio/renewals'); ?>">🔄 مستنيين تجديد (<?= (int) ($renewals ?? 0); ?>)</a>
-        </div></div>
+    <div class="today">
+      <b>🎥 النهارده:</b>
+      <?php if (!$today) { ?><span class="text-muted">مفيش جلسات</span><?php } ?>
+      <?php foreach ($today as $s) { ?>
+        <a class="s" href="<?= admin_url('dse_studio/client/' . $s['clientid']); ?>"><?= dse_time($s['start_at']); ?> · <?= html_escape($s['company']); ?> · <?= dse_num($s['qty']) . ' ' . dse_unit($s['type']); ?><?= $s['status'] !== 'booked' ? ' · ' . (dse_session_statuses()[$s['status']] ?? '') : ''; ?></a>
+      <?php } ?>
+    </div>
+
+    <div class="cards">
+      <div class="card" data-f="content"><div class="n" style="color:#b91c1c"><?= (int) $cnt['content']; ?></div><div class="t">🎬 محتاج تصوير</div><div class="s">المحتوى خلص أو قرب</div></div>
+      <div class="card" data-f="money"><div class="n" style="color:#b45309"><?= (int) $cnt['money']; ?></div><div class="t">💰 عليه فلوس</div><div class="s"><?= $cnt['owed'] > 0 ? dse_money($cnt['owed']) : '—'; ?></div></div>
+      <div class="card" data-f="renewal"><div class="n" style="color:#7c3aed"><?= (int) $cnt['renewal']; ?></div><div class="t">🔄 محتاج يجدد</div><div class="s">خلصت أو بتخلص</div></div>
+      <div class="card" data-f="ok"><div class="n" style="color:#15803d"><?= (int) $cnt['ok']; ?></div><div class="t">✅ تمام</div><div class="s">مفيش حاجة مطلوبة</div></div>
+    </div>
+
+    <div class="panel_s"><div class="panel-body" style="padding:8px 12px">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin:4px 0 6px">
+        <b id="dse-title">كل العملاء (<?= count($board['rows']); ?>)</b>
+        <a href="#" id="dse-all" class="small" style="display:none">اعرض الكل</a>
       </div>
+      <?php if (!$board['rows']) { ?><p class="text-muted">مفيش عملاء بباقات</p><?php } ?>
+      <table class="board">
+        <thead><tr><th>العميل</th><th>🎬 المحتوى</th><th>💰 الفلوس</th><th>🔄 الباقة</th><th></th></tr></thead>
+        <tbody>
+        <?php foreach ($board['rows'] as $r) { $u = admin_url('dse_studio/client/' . $r['clientid']); ?>
+          <tr data-content="<?= in_array($r['content']['level'], ['red', 'yellow'], true) ? 1 : 0; ?>" data-money="<?= in_array($r['money']['level'], ['red', 'yellow'], true) ? 1 : 0; ?>"
+              data-renewal="<?= in_array($r['renewal']['level'], ['red', 'yellow'], true) ? 1 : 0; ?>" data-ok="<?= $r['all_ok'] ? 1 : 0; ?>">
+            <td><a href="<?= $u; ?>" style="font-weight:600"><?= html_escape($r['company']); ?></a><?= $r['group'] ? '' : ' <span class="small text-muted" title="مالوش جروب واتساب">⚠️</span>'; ?></td>
+            <td data-l="🎬 المحتوى"><?= $cell($r['content']); ?></td>
+            <td data-l="💰 الفلوس"><?= $cell($r['money']); ?></td>
+            <td data-l="🔄 الباقة"><?= $cell($r['renewal']); ?></td>
+            <td class="acts text-nowrap">
+              <?php if (in_array($r['content']['level'], ['red', 'yellow'], true)) { ?><a class="btn btn-primary btn-xs" href="<?= $u; ?>#book">📅 احجز تصوير</a><?php } ?>
+              <?php if (in_array($r['money']['level'], ['red', 'yellow'], true)) { ?><a class="btn btn-warning btn-xs" href="<?= $u; ?>#packages">💵 سجّل دفعة</a><?php } ?>
+              <?php if (in_array($r['renewal']['level'], ['red', 'yellow'], true) && $r['group']) { ?>
+                <?= form_open(admin_url('dse_studio/renewal_message/' . $r['clientid'] . '?back=home'), ['style' => 'display:inline', 'onsubmit' => "return confirm('تبعت طلب التجديد لجروب " . html_escape(addslashes($r['company'])) . "؟')"]); ?><button class="btn btn-default btn-xs">🔄 ابعت طلب تجديد</button><?= form_close(); ?>
+              <?php } ?>
+              <a class="btn btn-default btn-xs" href="<?= $u; ?>">افتح</a>
+            </td>
+          </tr>
+        <?php } ?>
+        </tbody>
+      </table>
+    </div></div>
 
-      <div class="col-md-8">
-        <div class="panel_s"><div class="panel-body">
-          <h5 class="bold">جلسات النهارده</h5>
-          <?php if (!$today) { ?><p class="text-muted">مفيش جلسات النهارده</p><?php } else { ?>
-          <table class="table table-condensed">
-            <thead><tr><th>الوقت</th><th>العميل</th><th>الاستوديو</th><th>الكمية</th><th>الحالة</th></tr></thead>
-            <tbody>
-            <?php foreach ($today as $s) { ?>
-              <tr>
-                <td><?= dse_time($s['start_at']); ?> – <?= dse_time($s['end_at']); ?></td>
-                <td><a href="<?= admin_url('dse_studio/client/' . $s['clientid']); ?>"><?= html_escape($s['company']); ?></a></td>
-                <td><?= html_escape($s['studio']); ?></td>
-                <td><?= dse_num($s['qty']) . ' ' . dse_unit($s['type']); ?><?= $s['outfits'] ? ' · ' . (int) $s['outfits'] . ' لبس' : ''; ?></td>
-                <td><?= dse_session_statuses()[$s['status']] ?? $s['status']; ?></td>
-              </tr>
-            <?php } ?>
-            </tbody>
-          </table>
-          <?php } ?>
-        </div></div>
-
+    <details class="mtop15"><summary class="bold" style="cursor:pointer;padding:8px 0">📋 التفاصيل الكاملة (جدول المحتوى بالأرقام · الباقات وحذف / إلغاء باقة)</summary>
+      <div class="mtop10">
         <div class="panel_s"><div class="panel-body">
           <h5 class="bold">🎬 مين محتاج ييجي يصوّر <span class="small text-muted">(المحتوى الجاهز = اتصوّر ومنزلش)</span></h5>
           <?php if (empty($runway)) { ?><p class="text-muted">مفيش عملاء بباقة ريلز شغالة</p><?php } else { ?>
@@ -102,8 +151,25 @@
           </table>
         </div></div>
       </div>
-    </div>
+    </details>
   </div>
 </div>
 <?php init_tail(); ?>
+<script>
+(function () {
+  var names = {content: '🎬 محتاج تصوير', money: '💰 عليه فلوس', renewal: '🔄 محتاج يجدد', ok: '✅ تمام'}, cur = null;
+  var cards = document.querySelectorAll('.dse-home .card'), rows = document.querySelectorAll('.dse-home .board tbody tr');
+  var title = document.getElementById('dse-title'), all = document.getElementById('dse-all'), total = rows.length;
+  function apply(f) {
+    cur = cur === f ? null : f;
+    var n = 0;
+    rows.forEach(function (r) { var show = !cur || r.dataset[cur] === '1'; r.style.display = show ? '' : 'none'; if (show) { n++; } });
+    cards.forEach(function (c) { c.classList.toggle('on', c.dataset.f === cur); });
+    title.textContent = (cur ? names[cur] : 'كل العملاء') + ' (' + n + ')';
+    all.style.display = cur ? '' : 'none';
+  }
+  cards.forEach(function (c) { c.addEventListener('click', function () { apply(c.dataset.f); }); });
+  all.addEventListener('click', function (e) { e.preventDefault(); apply(cur); });
+})();
+</script>
 </body></html>

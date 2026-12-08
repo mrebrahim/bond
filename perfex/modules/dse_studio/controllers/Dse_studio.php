@@ -79,6 +79,7 @@ class Dse_studio extends AdminController
         $data['alerts']   = count($this->dse_studio_model->alerts(true));
         $data['renewals'] = count($this->dse_studio_model->renewals('open'));
         $data['runway']   = $this->dse_studio_model->content_runway();
+        $data['board']    = $this->dse_studio_model->client_board($data['runway']);
         $this->load->view('index', $data);
     }
 
@@ -152,7 +153,7 @@ class Dse_studio extends AdminController
         $this->act('create', function () use ($m, $clientid) {
             $m->send_manual($clientid, 'renewal_request');
             return 'طلب التجديد اتحط في الطابور وهيتبعت على جروب العميل';
-        }, admin_url('dse_studio/renewals'));
+        }, $this->input->get('back') === 'home' ? admin_url('dse_studio') : admin_url('dse_studio/renewals'));
     }
 
     public function calendar()

@@ -1217,8 +1217,19 @@ test('كل الصفحات بتترسم من غير أخطاء', function () use 
     ok(strpos($html, 'اربط فاتورة عملتها') !== false && strpos($html, 'ترقية / تعديل الباقة') !== false && strpos($html, 'احفظ الترقية') !== false, 'الزراير على الباقة الشغالة');
     $m->fixed_time = strtotime('2026-11-02 10:00:00');
     ok(strpos($html, 'ترقية') !== false && strpos($html, 'ريلز 8←20') !== false && strpos($html, 'فرق الترقية') !== false, 'تاريخ الترقية');
-    $ix = render('index', ['runway' => $m->content_runway(), 'clients' => [['userid' => 1, 'company' => 'x']], 'packages' => $m->clients_with_packages(),
-        'today' => $m->sessions_between('2026-11-01', '2026-12-01'), 'alerts' => 2]);
+    $rw = $m->content_runway();
+    $bd = $m->client_board($rw);
+    $ix = render('index', ['runway' => $rw, 'clients' => [['userid' => 1, 'company' => 'x']], 'packages' => $m->clients_with_packages(),
+        'today' => $m->sessions_between('2026-11-01', '2026-12-01'), 'alerts' => 2, 'board' => $bd]);
+    file_put_contents(sys_get_temp_dir() . '/dse_index.html', $ix);
+    // لوحة العملاء: كل عميل مرة واحدة · 3 خانات · كروت بتفلتر · الأخطر فوق
+    $ids = array_column($bd['rows'], 'clientid');
+    ok(count($ids) === count(array_unique($ids)) && count($ids) > 0, 'مفيش عميل متكرر');
+    foreach ($bd['rows'] as $r) { foreach (['content', 'money', 'renewal'] as $kk) { ok(isset($r[$kk]['level'], $r[$kk]['text']) && in_array($r[$kk]['level'], ['red', 'yellow', 'ok', 'none'], true), json_encode($r, JSON_UNESCAPED_UNICODE)); } }
+    for ($i = 1; $i < count($bd['rows']); $i++) { ok($bd['rows'][$i - 1]['score'] >= $bd['rows'][$i]['score'], 'الترتيب'); }
+    ok(array_sum(array_map(function ($r) { return $r['all_ok'] ? 1 : 0; }, $bd['rows'])) === $bd['counts']['ok']);
+    ok(strpos($ix, 'محتاج تصوير') !== false && strpos($ix, 'عليه فلوس') !== false && strpos($ix, 'محتاج يجدد') !== false && strpos($ix, 'data-f="content"') !== false && substr_count($ix, 'data-content=') === count($bd['rows']), 'الكروت والقايمة');
+    ok(strpos($ix, 'التفاصيل الكاملة') !== false, 'الجداول القديمة تحت التفاصيل');
     ok(strpos($ix, 'مين محتاج ييجي يصوّر') !== false && (strpos($ix, '<td><b>') !== false || strpos($ix, 'مفيش عملاء بباقة ريلز') !== false) && strpos($ix, 'B-roll') !== false || strpos($ix, 'مفيش عملاء بباقة ريلز') !== false, 'جدول التصوير');
     $cal = render('calendar', ['start' => '2026-10-31', 'studio' => 0, 'cancelled' => true, 'studios' => $m->studios(),
         'sessions' => $m->sessions_between('2026-10-31', '2026-11-07')]);
