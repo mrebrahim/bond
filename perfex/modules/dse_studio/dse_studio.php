@@ -5,7 +5,7 @@ defined('BASEPATH') or exit('No direct script access allowed');
 /*
 Module Name: Digital Solution — الاستوديو والباقات
 Description: رصيد الباقات، حجز الاستوديو، السكربتات والنشر، جروبات واتساب العملاء (Evolution API)، وتنبيه العميل اللي مابيصوّرش.
-Version: 2.1.0
+Version: 2.2.0
 Requires at least: 3.0.*
 Author: Digital Solution
 */
@@ -127,6 +127,7 @@ function dse_studio_cron()
             $CI->dse_studio_model->check_content_runway(), $CI->dse_studio_model->check_packages_ending(),
             $CI->dse_studio_model->check_installments());
         // "العميل ماقيّمش": بقى في إيميل الصبح بتاع بلاجين الـ KPI
+        $CI->dse_studio_model->request_monthly_plans(); // يوم 20: خطة الشهر الجاي للعملاء المكمّلين ← تاسك لمادونا
         if ($new) {
             dse_studio_notify_staff($new);
         }
@@ -156,6 +157,8 @@ function dse_studio_notify_staff(array $alert_ids)
         'wa_up'           => 'واتساب السيستم رجع يشتغل',
         'rating_missing'  => 'عميل ماقيّمش الشغل — كلّمه',
         'rating_ask'      => 'فيديو نزل — اسأل العميل رأيه',
+        'plan_review'     => 'خطة شهرية مستنية مراجعتك',
+        'plan_returned'   => 'خطة رجعتلك بتعديل',
     ];
 
     foreach (array_unique($alert_ids) as $aid) {
@@ -163,9 +166,9 @@ function dse_studio_notify_staff(array $alert_ids)
         if (!$a) {
             continue;
         }
-        $opt   = in_array($a['alert_key'], ['rating_missing', 'rating_ask'], true) ? 'dse_kpi_rating_followup_ids' : (in_array($a['alert_key'], ['wa_down', 'wa_up'], true) ? 'dse_wa_alert_staff_ids'
+        $opt   = $a['alert_key'] === 'plan_review' ? 'dse_plan_reviewer_ids' : ($a['alert_key'] === 'plan_returned' ? 'dse_plan_staff_ids' : (in_array($a['alert_key'], ['rating_missing', 'rating_ask'], true) ? 'dse_kpi_rating_followup_ids' : (in_array($a['alert_key'], ['wa_down', 'wa_up'], true) ? 'dse_wa_alert_staff_ids'
             : (in_array($a['alert_key'], ['payment_due', 'installment_due'], true) ? 'dse_payment_notify_staff_ids'
-            : (in_array($a['alert_key'], ['client_inactive', 'no_content', 'package_ending', 'renewal_due'], true) ? 'dse_content_notify_staff_ids' : 'dse_notify_staff_ids')));
+            : (in_array($a['alert_key'], ['client_inactive', 'no_content', 'package_ending', 'renewal_due'], true) ? 'dse_content_notify_staff_ids' : 'dse_notify_staff_ids')))));
         $ids   = array_filter(array_map('intval', preg_split('/[\s,;]+/', (string) get_option($opt))));
         $where = $ids ? 'staffid IN (' . implode(',', $ids) . ')' : 'admin = 1';
         $staff = $CI->db->query('SELECT staffid, email FROM ' . db_prefix() . 'staff WHERE active = 1 AND ' . $where)->result_array();
@@ -174,6 +177,17 @@ function dse_studio_notify_staff(array $alert_ids)
         }
         $subject = ($a['priority'] === 'urgent' ? '⚠️ ' : '') . ($subjects[$a['alert_key']] ?? 'تنبيه من الاستوديو');
         $link    = $a['clientid'] ? 'dse_studio/client/' . $a['clientid'] : 'dse_studio/alerts';
+        if (in_array($a['alert_key'], ['plan_review', 'plan_returned'], true)) { // صفحة الخطة نفسها
+            $pl   = $CI->db->query('SELECT clientid, month FROM ' . db_prefix() . 'dse_content_plans WHERE id = ?', [(int) substr(strrchr($a['dedupe_key'], ':'), 1)])->row_array();
+            $link = $pl ? 'dse_studio/media_plan/' . $pl['clientid'] . '?month=' . $pl['month'] : $link;
+        }
+        if ($a['alert_key'] === 'plan_returned') { // لمادونا (دور "محتوى" في الـ KPI لو متحدد)
+            $CI->load->model(DSE_STUDIO_MODULE_NAME . '/dse_studio_model');
+            $ps = $CI->dse_studio_model->plan_staff_id();
+            if ($ps) {
+                $staff = $CI->db->query('SELECT staffid, email FROM ' . db_prefix() . 'staff WHERE active = 1 AND staffid = ?', [$ps])->result_array();
+            }
+        }
         if (in_array($a['alert_key'], ['rating_missing', 'rating_ask'], true) && defined('DSE_KPI_MODULE_NAME')) {
             $link = 'dse_kpi/ratings'; // صفحة تقييمات العملاء (للمديرين ومارينا بس)
         }

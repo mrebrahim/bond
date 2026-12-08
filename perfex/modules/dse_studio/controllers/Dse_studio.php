@@ -571,7 +571,13 @@ class Dse_studio extends AdminController
             access_denied(DSE_STUDIO_MODULE_NAME);
         }
         $month = $this->media_month();
-        $this->load->view('media', ['title' => _l('dse_menu_media'), 'month' => $month, 'rows' => $this->dse_studio_model->content_overview($month)]);
+        if ($this->input->post('backlog') && $this->dse_studio_model->can_review_plan()) {
+            $n = $this->dse_studio_model->request_backlog_plans(2);
+            set_alert($n ? 'success' : 'info', $n ? 'اتطلب ' . $n . ' خطة — تاسك لمادونا لكل عميل، 2 في اليوم من بكرة' : 'كل العملاء الشغالين ليهم خطة أو مطلوبة خلاص');
+            redirect(admin_url('dse_studio/media'));
+        }
+        $this->load->view('media', ['title' => _l('dse_menu_media'), 'month' => $month, 'rows' => $this->dse_studio_model->content_overview($month),
+            'can_review' => $this->dse_studio_model->can_review_plan()]);
     }
 
     /** كالندر عميل واحد: الهدف + المواضيع + السكربت + المانوال */
@@ -607,6 +613,18 @@ class Dse_studio extends AdminController
                         set_alert('success', 'الموضوع اتنسخ من المكتبة — راجع السكربت وظبّطه للعميل');
                         $back .= '#item-' . $id;
                         break;
+                    case 'submit':
+                        $n = $m->submit_plan($plan['id']);
+                        set_alert('success', 'الخطة (' . $n . ' موضوع) اتبعتت للمراجعة ✅ — إبراهيم ومينا وأندرو وصلهم تنبيه');
+                        break;
+                    case 'approve':
+                        $m->review_plan($plan['id'], true, (string) $this->input->post('note'));
+                        set_alert('success', 'الخطة اتوافق عليها ✅');
+                        break;
+                    case 'return':
+                        $m->review_plan($plan['id'], false, (string) $this->input->post('note'));
+                        set_alert('warning', 'الخطة رجعت لمادونا بالتعديل');
+                        break;
                     case 'delete':
                         $m->delete_content_item((int) $this->input->post('id'));
                         set_alert('success', 'الموضوع اتمسح');
@@ -614,6 +632,13 @@ class Dse_studio extends AdminController
                 }
             } catch (Exception $e) {
                 set_alert('danger', $e->getMessage());
+            }
+            if ($m->new_alerts) {
+                try {
+                    dse_studio_notify_staff($m->new_alerts);
+                } catch (Exception $e) {
+                    log_message('error', 'dse_studio notify: ' . $e->getMessage());
+                }
             }
             redirect($back);
         }
@@ -623,7 +648,7 @@ class Dse_studio extends AdminController
         $this->load->view('media_plan', [
             'title' => 'كالندر ' . $client['company'], 'client' => $client, 'month' => $month, 'plan' => $plan, 'items' => $items,
             'summary' => $plan ? $m->content_summary($plan, $items) : null, 'slots' => $m->publish_slots($clientid),
-            'clients' => $m->content_overview($month), 'open' => (int) $this->input->get('item'),
+            'clients' => $m->content_overview($month), 'open' => (int) $this->input->get('item'), 'can_review' => $m->can_review_plan(), 'plan_state' => $m->plan_state($plan),
             'library' => $client['specialty'] ? array_values(array_filter($m->content_library($client['specialty'], '', '', 30), function ($r) use ($clientid) { return (int) $r['clientid'] !== (int) $clientid; })) : [],
         ]);
     }

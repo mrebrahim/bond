@@ -201,6 +201,12 @@ class Dse_studio_model extends App_Model
             $this->link_invoice($id, $invoice_id, 'الفاتورة الأولى');
         }
         $this->sync_package_status($id);
+        // اشتراك جديد / تجديد ← مادونا تعمل خطة الشهر (3 أيام شغل)
+        try {
+            $this->request_plan($clientid, max(date('Y-m', strtotime($start)), date('Y-m', $this->t())), $this->add_workdays($this->today(), (int) $this->opt('dse_plan_days', 3)), 'new');
+        } catch (Exception $e) {
+            log_message('error', 'dse_studio plan request: ' . $e->getMessage());
+        }
         return $id;
     }
 
@@ -1787,7 +1793,7 @@ class Dse_studio_model extends App_Model
     {
         return $this->rows(
             'SELECT a.*, ' . $this->name_sql('c') . ' AS company FROM ' . $this->tbl('dse_alerts') . ' a LEFT JOIN ' . $this->tbl('clients') . ' c ON c.userid = a.clientid'
-            . " WHERE a.alert_key NOT IN ('rating_ask','rating_missing')" . ($open_only ? ' AND a.handled_at IS NULL' : '') . " ORDER BY a.handled_at IS NULL DESC, a.priority = 'urgent' DESC, a.id DESC LIMIT " . (int) $limit
+            . " WHERE a.alert_key NOT IN ('rating_ask','rating_missing','plan_review','plan_returned')" . ($open_only ? ' AND a.handled_at IS NULL' : '') . " ORDER BY a.handled_at IS NULL DESC, a.priority = 'urgent' DESC, a.id DESC LIMIT " . (int) $limit
         );
     }
 
@@ -2834,7 +2840,7 @@ class Dse_studio_model extends App_Model
         foreach ($this->rows('SELECT DISTINCT p.clientid, ' . $this->name_sql('c') . ' AS company FROM ' . $this->tbl('dse_packages') . ' p JOIN ' . $this->tbl('clients') . " c ON c.userid = p.clientid WHERE p.status IN ('active','pending') ORDER BY company") as $r) {
             $plan  = $this->content_plan($r['clientid'], $month);
             $items = $plan ? $this->content_items($plan['id']) : [];
-            $out[] = ['clientid' => (int) $r['clientid'], 'company' => $r['company'], 'plan' => $plan,
+            $out[] = ['clientid' => (int) $r['clientid'], 'company' => $r['company'], 'plan' => $plan, 'state' => $this->plan_state($plan),
                 'summary' => $plan ? $this->content_summary($plan, $items) : null, 'slots' => count($this->publish_slots($r['clientid']))];
         }
         return $out;
@@ -3269,6 +3275,7 @@ class Dse_studio_model extends App_Model
                 'dse_content_items' => ['viral', 'views']]);
             dse_studio_add_missing_columns(['dse_clients' => ['specialty', 'specialty_other']]); // 1.9.5
             dse_studio_add_missing_columns(['dse_posts' => ['shooter_id', 'editor_id', 'rate_token']]); // 2.0.0 KPI
+            dse_studio_add_missing_columns(['dse_content_plans' => ['review_status', 'due_date', 'requested_at', 'request_reason', 'submitted_at', 'reviewed_at', 'reviewed_by', 'review_note', 'task_id']]); // 2.2.0
             $CI = &get_instance();
             foreach (['dse_publish_slots', 'dse_content_plans', 'dse_content_items', 'dse_package_services', 'dse_package_installments', 'dse_churn'] as $t) { // جداول اتضافت بعد كده
                 if (is_object($CI) && isset($CI->db) && !$CI->db->table_exists($this->tbl($t))) {
@@ -3522,5 +3529,212 @@ class Dse_studio_model extends App_Model
             $counts['ok']      += $r['all_ok'] ? 1 : 0;
         }
         return ['rows' => $out, 'counts' => $counts];
+    }
+
+    // =================================================================
+    // طلبات الخطة الشهرية (مادونا) ومراجعتها
+    // =================================================================
+    private function off_days()
+    {
+        $v = (string) (get_option('dse_kpi_weekend') ?: '5,6'); // نفس أيام إجازة الـ KPI (الجمعة والسبت)
+        return array_map('intval', array_filter(explode(',', $v), 'strlen'));
+    }
+
+    /** تاريخ + كام يوم شغل */
+    public function add_workdays($date, $n)
+    {
+        $ts  = strtotime($date);
+        $off = $this->off_days();
+        while ($n > 0) {
+            $ts += 86400;
+            if (!in_array((int) date('w', $ts), $off, true)) {
+                $n--;
+            }
+        }
+        return date('Y-m-d', $ts);
+    }
+
+    private function last_workday($month)
+    {
+        $ts  = strtotime(date('Y-m-t', strtotime($month . '-01')));
+        $off = $this->off_days();
+        while (in_array((int) date('w', $ts), $off, true)) {
+            $ts -= 86400;
+        }
+        return date('Y-m-d', $ts);
+    }
+
+    /** مين بيعمل الخطط (دور "محتوى" في الـ KPI، وإلا الإعداد) */
+    public function plan_staff_id()
+    {
+        foreach ((json_decode((string) get_option('dse_kpi_roles'), true) ?: []) as $sid => $role) {
+            if ($role === 'content') {
+                return (int) $sid;
+            }
+        }
+        $ids = array_filter(array_map('intval', preg_split('/[\s,;]+/', (string) $this->opt('dse_plan_staff_ids', '15'))));
+        return $ids ? (int) reset($ids) : null;
+    }
+
+    public function plan_reviewers()
+    {
+        return array_values(array_filter(array_map('intval', preg_split('/[\s,;]+/', (string) $this->opt('dse_plan_reviewer_ids', '1,2,7')))));
+    }
+
+    public function can_review_plan($sid = null)
+    {
+        $sid = $sid === null ? (int) $this->staff_id() : (int) $sid;
+        return in_array($sid, $this->plan_reviewers(), true); // إبراهيم · مينا · أندرو إسحاق (من الإعدادات)
+    }
+
+    /**
+     * اطلب خطة شهر لعميل: بتتعمل تاسك على Perfex لمادونا بميعاد.
+     * مبيتكررش: لو الخطة اتطلبت أو اتبعتت أو اتوافق عليها خلاص ← مفيش حاجة.
+     * بيرجع id الخطة أو null.
+     */
+    public function request_plan($clientid, $month, $due, $reason = 'new')
+    {
+        $this->ensure_renewal_columns();
+        if (!$this->db->table_exists($this->tbl('dse_content_plans'))) {
+            return null;
+        }
+        $plan = $this->content_plan($clientid, $month, true);
+        if (!empty($plan['review_status']) || !empty($plan['due_date'])) {
+            return null;
+        }
+        $c    = $this->client($clientid);
+        $task = null;
+        $sid  = $this->plan_staff_id();
+        if ($sid && $this->db->table_exists($this->tbl('tasks')) && $this->db->table_exists($this->tbl('task_assigned'))) {
+            $names = ['01' => 'يناير', '02' => 'فبراير', '03' => 'مارس', '04' => 'أبريل', '05' => 'مايو', '06' => 'يونيو', '07' => 'يوليو', '08' => 'أغسطس', '09' => 'سبتمبر', '10' => 'أكتوبر', '11' => 'نوفمبر', '12' => 'ديسمبر'];
+            $this->db->insert($this->tbl('tasks'), [
+                'name' => 'خطة ' . ($names[substr($month, 5, 2)] ?? $month) . ' لـ ' . $c['company'],
+                'description' => (['new' => 'عميل جديد / جدد', 'monthly' => 'خطة الشهر الجاي', 'backlog' => 'عميل شغال مالوش خطة'][$reason] ?? '') . ' — اكتب الخطة في كالندر المحتوى وابعتها للمراجعة.',
+                'priority' => 2, 'dateadded' => $this->now(), 'startdate' => $this->today(), 'duedate' => $due, 'addedfrom' => $this->staff_id() ?: $sid,
+                'status' => 1, 'rel_id' => (int) $clientid, 'rel_type' => 'customer', 'is_public' => 0, 'billable' => 0, 'visible_to_client' => 0,
+            ]);
+            $task = (int) $this->db->insert_id();
+            $this->db->insert($this->tbl('task_assigned'), ['staffid' => $sid, 'taskid' => $task, 'assigned_from' => $this->staff_id() ?: $sid]);
+        }
+        $this->db->update($this->tbl('dse_content_plans'), ['review_status' => 'requested', 'due_date' => $due, 'requested_at' => $this->now(), 'request_reason' => $reason, 'task_id' => $task], ['id' => (int) $plan['id']]);
+        return (int) $plan['id'];
+    }
+
+    /** من الكرون: يوم 20 ← خطة الشهر الجاي لكل عميل باقته مكمّلة الشهر الجاي (ميعادها آخر يوم شغل في الشهر) */
+    public function request_monthly_plans()
+    {
+        $day  = (int) $this->opt('dse_plan_monthly_day', 20);
+        $next = date('Y-m', strtotime(date('Y-m-01', $this->t()) . ' +1 month'));
+        if ((int) date('j', $this->t()) < $day || get_option('dse_plan_monthly_done') === $next) {
+            return 0;
+        }
+        update_option('dse_plan_monthly_done', $next);
+        $due = $this->last_workday(date('Y-m', $this->t()));
+        $n   = 0;
+        foreach ($this->rows('SELECT DISTINCT clientid FROM ' . $this->tbl('dse_packages') . " WHERE status IN ('active','pending') AND (historic IS NULL OR historic = 0) AND end_date >= ?", [$next . '-01']) as $r) {
+            $n += $this->request_plan($r['clientid'], $next, $due, 'monthly') ? 1 : 0;
+        }
+        return $n;
+    }
+
+    /** زرار: العملاء الشغالين اللي مالهمش خطة للشهر ده ← طلب لكل واحد، 2 في اليوم من بكرة */
+    public function request_backlog_plans($per_day = 2)
+    {
+        $month = date('Y-m', $this->t());
+        $day   = $this->today();
+        $i     = 0;
+        $n     = 0;
+        foreach ($this->rows('SELECT DISTINCT p.clientid, ' . $this->name_sql('c') . ' AS company FROM ' . $this->tbl('dse_packages') . ' p JOIN ' . $this->tbl('clients') . " c ON c.userid = p.clientid
+            WHERE p.status = 'active' AND (p.historic IS NULL OR p.historic = 0) ORDER BY company") as $r) {
+            $plan = $this->content_plan($r['clientid'], $month);
+            if ($plan && (!empty($plan['review_status']) || !empty($plan['due_date']))) {
+                continue;
+            }
+            if ($i % max(1, $per_day) === 0) {
+                $day = $this->add_workdays($day, 1);
+            }
+            if ($this->request_plan($r['clientid'], $month, $day, 'backlog')) {
+                $n++;
+                $i++;
+            }
+        }
+        return $n;
+    }
+
+    /** مادونا: ابعت الخطة للمراجعة ← التاسك بتتقفل · إبراهيم / مينا / أندرو بيجيلهم تنبيه */
+    public function submit_plan($plan_id)
+    {
+        $plan = $this->row('SELECT * FROM ' . $this->tbl('dse_content_plans') . ' WHERE id = ?', [(int) $plan_id]);
+        if (!$plan) {
+            throw new Exception('الخطة مش موجودة');
+        }
+        if ($plan['review_status'] === 'approved') {
+            throw new Exception('الخطة دي اتوافق عليها خلاص');
+        }
+        $items = $this->content_items($plan['id']);
+        if (!$items) {
+            throw new Exception('الخطة فاضية — ضيف المواضيع الأول (أو املا الشهر من مواعيد التنزيل)');
+        }
+        $empty = count(array_filter($items, function ($i) { return trim((string) $i['topic']) === ''; }));
+        if ($empty) {
+            throw new Exception('فيه ' . $empty . ' ميعاد من غير موضوع — اكتب المواضيع كلها قبل ما تبعت');
+        }
+        $first = $plan['submitted_at'] ?: $this->now(); // الميعاد بيتحسب بأول مرة اتبعتت
+        $this->db->update($this->tbl('dse_content_plans'), ['review_status' => 'submitted', 'submitted_at' => $first, 'updated_at' => $this->now()], ['id' => (int) $plan['id']]);
+        if ($plan['task_id'] && $this->db->table_exists($this->tbl('tasks'))) {
+            $this->db->query('UPDATE ' . $this->tbl('tasks') . ' SET status = 5, datefinished = COALESCE(datefinished, ?) WHERE id = ?', [$this->now(), (int) $plan['task_id']]);
+        }
+        $c  = $this->client($plan['clientid']);
+        $this->db->query('DELETE FROM ' . $this->tbl('dse_alerts') . ' WHERE dedupe_key = ? AND handled_at IS NULL', ['plan_review:' . (int) $plan['id']]);
+        $id = $this->add_alert($plan['clientid'], 'plan_review', 'plan_review:' . (int) $plan['id'],
+            '📝 خطة ' . $plan['month'] . ' لـ ' . $c['company'] . ' (' . count($items) . ' موضوع) جاهزة للمراجعة — وافق أو رجّعها بتعديل.');
+        if ($id) {
+            $this->new_alerts[] = $id;
+        }
+        return count($items);
+    }
+
+    /** إبراهيم / مينا / أندرو: وافق ✅ أو رجّعها بتعديل ↩️ (السبب إجباري) */
+    public function review_plan($plan_id, $approve, $note = '')
+    {
+        if (!$this->can_review_plan()) {
+            throw new Exception('مراجعة الخطة لإبراهيم ومينا وأندرو بس (من الإعدادات)');
+        }
+        $plan = $this->row('SELECT * FROM ' . $this->tbl('dse_content_plans') . ' WHERE id = ?', [(int) $plan_id]);
+        if (!$plan || $plan['review_status'] !== 'submitted') {
+            throw new Exception('الخطة مش مستنية مراجعة');
+        }
+        $note = trim((string) $note);
+        if (!$approve && mb_strlen($note) < 3) {
+            throw new Exception('اكتب محتاجة تتعدّل في إيه');
+        }
+        $this->db->update($this->tbl('dse_content_plans'), ['review_status' => $approve ? 'approved' : 'returned', 'reviewed_at' => $this->now(), 'reviewed_by' => $this->staff_id(),
+            'review_note' => $note !== '' ? mb_substr($note, 0, 500) : null, 'updated_at' => $this->now()], ['id' => (int) $plan['id']]);
+        $this->db->query('UPDATE ' . $this->tbl('dse_alerts') . ' SET handled_at = ?, handled_by = ?, resolution = ? WHERE dedupe_key = ? AND handled_at IS NULL',
+            [$this->now(), $this->staff_id(), $approve ? 'اتوافق عليها' : 'اترجعت: ' . $note, 'plan_review:' . (int) $plan['id']]);
+        if (!$approve) {
+            $c  = $this->client($plan['clientid']);
+            $this->db->query('DELETE FROM ' . $this->tbl('dse_alerts') . ' WHERE dedupe_key = ?', ['plan_returned:' . (int) $plan['id']]);
+            $id = $this->add_alert($plan['clientid'], 'plan_returned', 'plan_returned:' . (int) $plan['id'], '↩️ خطة ' . $plan['month'] . ' لـ ' . $c['company'] . ' محتاجة تعديل: ' . $note);
+            if ($id) {
+                $this->new_alerts[] = $id;
+            }
+        }
+    }
+
+    /** حالة الخطة بالمصري (للصفحات) */
+    public function plan_state(array $plan = null)
+    {
+        if (!$plan || empty($plan['review_status'])) {
+            return null;
+        }
+        $late = $plan['due_date'] && !$plan['submitted_at'] && $plan['due_date'] < $this->today();
+        $map  = [
+            'requested' => [$late ? '⏰ متأخرة — كان ميعادها ' . dse_day($plan['due_date']) : '✍️ مطلوبة لحد ' . dse_day($plan['due_date']), $late ? 'danger' : 'warning'],
+            'submitted' => ['👀 مستنية المراجعة', 'info'],
+            'approved'  => ['✅ اتوافق عليها', 'success'],
+            'returned'  => ['↩️ اترجعت بتعديل', 'danger'],
+        ];
+        return $map[$plan['review_status']] ?? null;
     }
 }

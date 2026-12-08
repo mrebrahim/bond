@@ -53,6 +53,30 @@ $item_form = function ($it) use ($plan, $pillars, $statuses, $ptypes, $month, $s
     </div>
   </div></div>
 
+  <?php if ($plan) { $ps = $plan_state ?? null; ?>
+  <div class="panel_s" id="plan-review"><div class="panel-body" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between">
+    <div>
+      <b>📝 الخطة:</b>
+      <?php if ($ps) { ?><span class="label label-<?= $ps[1]; ?>" style="font-size:13px"><?= html_escape($ps[0]); ?></span><?php } else { ?><span class="text-muted">مسودة</span><?php } ?>
+      <?php if (!empty($plan['submitted_at'])) { ?><span class="small text-muted"> · اتبعتت <?= dse_day($plan['submitted_at']); ?><?= !empty($plan['due_date']) ? ($plan['submitted_at'] <= $plan['due_date'] . ' 23:59:59' ? ' (في ميعادها)' : ' (متأخرة)') : ''; ?></span><?php } ?>
+      <?php if (($plan['review_status'] ?? '') === 'returned' && $plan['review_note']) { ?><div class="text-danger small mtop5">↩️ المطلوب: <?= html_escape($plan['review_note']); ?></div><?php } ?>
+      <?php if (($plan['review_status'] ?? '') === 'approved' && $plan['review_note']) { ?><div class="text-success small mtop5">💬 <?= html_escape($plan['review_note']); ?></div><?php } ?>
+    </div>
+    <div>
+      <?php if (in_array($plan['review_status'] ?? '', ['', 'requested', 'returned'], true) || empty($plan['review_status'])) { ?>
+        <?= form_open($self, ['class' => 'inline-block', 'onsubmit' => "return confirm('تبعت الخطة للمراجعة؟')"]); ?><input type="hidden" name="action" value="submit"><button class="btn btn-primary btn-sm">📤 ابعت الخطة للمراجعة</button><?= form_close(); ?>
+      <?php } ?>
+      <?php if (($plan['review_status'] ?? '') === 'submitted' && !empty($can_review)) { ?>
+        <?= form_open($self, ['class' => 'form-inline inline-block']); ?>
+          <input name="note" class="form-control input-sm" placeholder="ملاحظة (إجباري لو هترجّعها)" style="min-width:220px">
+          <button name="action" value="approve" class="btn btn-success btn-sm">✅ وافق</button>
+          <button name="action" value="return" class="btn btn-danger btn-sm">↩️ رجّعها بتعديل</button>
+        <?= form_close(); ?>
+      <?php } ?>
+    </div>
+  </div></div>
+  <?php } ?>
+
   <div class="row">
     <!-- هدف الشهر -->
     <div class="col-md-5">

@@ -16,6 +16,7 @@ function db_prefix() { return 'tbl'; }
 function get_option($k) { global $OPTIONS; return $OPTIONS[$k] ?? ''; }
 function update_option($k, $v) { global $OPTIONS; $OPTIONS[$k] = $v; }
 function get_staff_user_id() { global $STAFF; return $STAFF; }
+if (!function_exists("log_message")) { function log_message($l, $m) { $GLOBALS["LOGS"][] = $m; } }
 function add_option($k, $v, $a = 1) { global $OPTIONS; if (!array_key_exists($k, $OPTIONS)) { $OPTIONS[$k] = $v; } }
 
 class FakeResult
@@ -825,7 +826,8 @@ test('كالندر المحتوى: هدف الشهر + CTA · المواضيع �
     $m->fixed_time = strtotime('2026-10-31 10:00:00');
     $db->insert('tblclients', ['company' => 'عيادة د. منى']); $c = $db->insert_id();
     $pk = $m->create_package($c, 'G', 8000, '2026-11-01', 30, ['reel' => 8, 'design' => 4]);
-    ok($m->content_plan($c, '2026-11') === null);
+    $rq = $m->content_plan($c, '2026-11'); // اشتراك جديد ← خطة مطلوبة من مادونا بعد 3 أيام شغل (السبت 31/10 ← التلات 3/11)
+    ok($rq && $rq['review_status'] === 'requested' && $rq['due_date'] === '2026-11-03' && $rq['request_reason'] === 'new', json_encode($rq, JSON_UNESCAPED_UNICODE));
     throws(function () use ($m, $c) { $m->content_plan($c, '2026-13', true); }, 'الشهر غلط');
     $p = $m->content_plan($c, '2026-11', true);
     ok($p['goal'] === 'sales' && strpos($p['cta'], 'احجز') !== false, 'الافتراضي مبيعات');
@@ -1467,8 +1469,8 @@ function renderk($view, $vars) {
     return $html;
 }
 if (!function_exists('site_url')) { function site_url($p = '') { return 'https://crm.test/' . $p; } }
-$db->pdo->exec('CREATE TABLE tbltasks (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, dateadded TEXT, startdate TEXT, duedate TEXT, datefinished TEXT, status INT, addedfrom INT)');
-$db->pdo->exec('CREATE TABLE tbltask_assigned (id INTEGER PRIMARY KEY AUTOINCREMENT, staffid INT, taskid INT)');
+$db->pdo->exec('CREATE TABLE tbltasks (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, description TEXT, priority INT, dateadded TEXT, startdate TEXT, duedate TEXT, datefinished TEXT, status INT, addedfrom INT, rel_id INT, rel_type TEXT, is_public INT, billable INT, visible_to_client INT)');
+$db->pdo->exec('CREATE TABLE tbltask_assigned (id INTEGER PRIMARY KEY AUTOINCREMENT, staffid INT, taskid INT, assigned_from INT)');
 $db->pdo->exec('CREATE TABLE tbltags (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT)');
 $db->pdo->exec('CREATE TABLE tbltaggables (rel_id INT, rel_type TEXT, tag_id INT, tag_order INT)');
 $db->pdo->exec('CREATE TABLE tblnotes (id INTEGER PRIMARY KEY AUTOINCREMENT, rel_id INT, rel_type TEXT, description TEXT, addedfrom INT, dateadded TEXT)');
@@ -1606,7 +1608,7 @@ test('المحتوى والمتابعة: نزل في مواعيده · السك�
     $k = new Dse_kpi_model(); $k->db = $db; $k->studio = $m; $k->fixed_time = strtotime('2028-03-20 10:00:00');
     $r = $k->compute(15, '2028-03')['metrics'];
     ok(abs($r['posts_on_time']['score'] - 66.7) < 0.1, json_encode($r['posts_on_time'], JSON_UNESCAPED_UNICODE));
-    ok($r['scripts_ready']['score'] == 50 && abs($r['plan_ready']['score'] - 33.3) < 0.1, json_encode([$r['scripts_ready'], $r['plan_ready']], JSON_UNESCAPED_UNICODE));
+    ok($r['scripts_ready']['score'] == 50 && array_key_exists('plans_on_time', $r) && !isset($r['plan_ready']), json_encode([$r['scripts_ready'], $r['plans_on_time'] ?? null], JSON_UNESCAPED_UNICODE));
     // مارينا: متابعة أسبوعية (ملاحظة · تنبيه اتقفل)
     $db->insert('tblnotes', ['rel_id' => $c, 'rel_type' => 'customer', 'description' => 'كلمته', 'addedfrom' => 16, 'dateadded' => '2028-03-02 11:00:00']);
     $db->insert('tblnotes', ['rel_id' => $c, 'rel_type' => 'customer', 'description' => 'كلمته', 'addedfrom' => 16, 'dateadded' => '2028-03-09 11:00:00']);
@@ -1712,6 +1714,60 @@ test('التقييمات بتبدأ من تاريخ معيّن: القديم م�
     update_option('dse_kpi_ratings_since', '');
 });
 
+test('الخطة الشهرية: تاسك لمادونا (جديد / الشهر الجاي / عملاء مالهمش خطة) · ابعت للمراجعة يقفل التاسك · إبراهيم/مينا/أندرو يوافقوا أو يرجّعوا · الـ KPI بالميعاد بس', function () use ($m, $db) {
+    $m->fixed_time = strtotime('2028-04-02 10:00:00'); // الأحد
+    $db->insert('tblclients', ['company' => 'د/خطة جديدة']); $c = $db->insert_id();
+    $m->create_package($c, 'شهري', 5000, '2028-04-02', 30, ['reel' => 8]);
+    $p = $m->content_plan($c, '2028-04');
+    ok($p['review_status'] === 'requested' && $p['due_date'] === '2028-04-05' && (int) $p['task_id'] > 0, json_encode($p, JSON_UNESCAPED_UNICODE)); // الأحد + 3 أيام شغل = الأربع
+    $t = q('SELECT t.*, a.staffid FROM tbltasks t JOIN tbltask_assigned a ON a.taskid = t.id WHERE t.id = ?', [$p['task_id']])[0];
+    ok($t['name'] === 'خطة أبريل لـ د/خطة جديدة' && (int) $t['staffid'] === 15 && $t['duedate'] === '2028-04-05' && (int) $t['status'] === 1, json_encode($t, JSON_UNESCAPED_UNICODE));
+    ok($m->request_plan($c, '2028-04', '2028-04-10') === null, 'مبيتطلبش مرتين');
+    // ابعت للمراجعة: لازم مواضيع
+    throws(function () use ($m, $p) { $m->submit_plan($p['id']); }, 'الخطة فاضية');
+    $m->save_content_item($p['id'], ['publish_date' => '2028-04-09', 'type' => 'reel', 'topic' => '']);
+    throws(function () use ($m, $p) { $m->submit_plan($p['id']); }, 'من غير موضوع');
+    $db->query("UPDATE tbldse_content_items SET topic = 'ابتسامة هوليود' WHERE plan_id = ?", [$p['id']]);
+    $m->fixed_time = strtotime('2028-04-06 12:00:00'); // اتأخرت يوم
+    $m->new_alerts = [];
+    ok($m->submit_plan($p['id']) === 1);
+    $p = $m->content_plan($c, '2028-04');
+    ok($p['review_status'] === 'submitted' && (int) q('SELECT status FROM tbltasks WHERE id = ?', [$p['task_id']])[0]['status'] === 5, 'التاسك اتقفلت');
+    $al = q("SELECT * FROM tbldse_alerts WHERE dedupe_key = ?", ['plan_review:' . $p['id']]);
+    ok(count($al) === 1 && in_array((int) $al[0]['id'], $m->new_alerts, true), 'تنبيه للمراجعين');
+    ok(!array_filter($m->alerts(false, 500), function ($a) { return in_array($a['alert_key'], ['plan_review', 'plan_returned'], true); }), 'مش في تنبيهات الاستوديو');
+    // المراجعة: أندرو أيمن (8) مش مراجع · أندرو إسحاق (7) مراجع
+    $GLOBALS['STAFF'] = 8;
+    throws(function () use ($m, $p) { $m->review_plan($p['id'], true); }, 'لإبراهيم ومينا وأندرو');
+    $GLOBALS['STAFF'] = 7;
+    throws(function () use ($m, $p) { $m->review_plan($p['id'], false, ''); }, 'محتاجة تتعدّل');
+    $m->review_plan($p['id'], false, 'زوّد مواضيع عروض');
+    ok($m->content_plan($c, '2028-04')['review_status'] === 'returned' && q("SELECT id FROM tbldse_alerts WHERE dedupe_key = ?", ['plan_returned:' . $p['id']]));
+    $GLOBALS['STAFF'] = 15;
+    $m->fixed_time = strtotime('2028-04-09 12:00:00');
+    $m->submit_plan($p['id']);
+    ok($m->content_plan($c, '2028-04')['submitted_at'] === '2028-04-06 12:00:00', 'الميعاد بأول إرسال — التعديل مبيتخصمش');
+    $GLOBALS['STAFF'] = 2;
+    $m->review_plan($p['id'], true, 'تمام');
+    $GLOBALS['STAFF'] = 1;
+    ok($m->plan_state($m->content_plan($c, '2028-04'))[0] === '✅ اتوافق عليها');
+    // الشهر الجاي: يوم 20 ← طلب لكل عميل مكمّل
+    $m->fixed_time = strtotime('2028-04-20 10:00:00');
+    $n = $m->request_monthly_plans();
+    $nx = $m->content_plan($c, '2028-05');
+    ok($n >= 1 && $nx['review_status'] === 'requested' && $nx['request_reason'] === 'monthly' && $nx['due_date'] === '2028-04-30', json_encode($nx, JSON_UNESCAPED_UNICODE)); // آخر يوم شغل في أبريل = الأحد 30
+    ok($m->request_monthly_plans() === 0, 'مرة واحدة في الشهر');
+    // عملاء شغالين مالهمش خطة ← 2 في اليوم
+    $bl = $m->request_backlog_plans(2);
+    $dues = array_column(q("SELECT due_date FROM tbldse_content_plans WHERE request_reason = 'backlog' ORDER BY due_date"), 'due_date');
+    ok($bl === count($dues) && (!$dues || max(array_count_values($dues)) <= 2), json_encode($dues));
+    // الـ KPI: اتبعتت متأخر يوم ← 80
+    $k = new Dse_kpi_model(); $k->db = $db; $k->studio = $m; $k->fixed_time = strtotime('2028-04-20 10:00:00');
+    $po = $k->compute(15, '2028-04')['metrics']['plans_on_time'];
+    ok($po['score'] !== null && strpos(implode(' ', $po['items']), 'د/خطة جديدة: ميعادها 05/04 واتبعتت 06/04 (1 يوم) −20') !== false, json_encode($po, JSON_UNESCAPED_UNICODE));
+    $m->fixed_time = strtotime('2026-11-02 10:00:00');
+});
+
 test('الأدوار والأوزان: الموظف اللي مشي مبيظهرش · الأوزان لازم 100% · قفل الشهر مبيتغيرش', function () use ($kt, $db) {
     $k = $GLOBALS['kpi_k'];
     ok(count($k->overview('2028-03')) === 6);
@@ -1758,8 +1814,8 @@ test('شهر المرتبات من 26 لـ 25: الحدود · الشهر الح
     $d = new FakeDb();
     foreach (dse_kpi_schema() as $t => $def) { foreach (dse_kpi_create_sql($t, $def, 'tbl', 'sqlite') as $sql) { $d->pdo->exec(str_replace('`', '"', $sql)); } }
     $d->pdo->exec('CREATE TABLE tblstaff (staffid INTEGER PRIMARY KEY, firstname TEXT, lastname TEXT, email TEXT, active INT, admin INT)');
-    $d->pdo->exec('CREATE TABLE tbltasks (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, dateadded TEXT, startdate TEXT, duedate TEXT, datefinished TEXT, status INT, addedfrom INT)');
-    $d->pdo->exec('CREATE TABLE tbltask_assigned (id INTEGER PRIMARY KEY AUTOINCREMENT, staffid INT, taskid INT)');
+    $d->pdo->exec('CREATE TABLE tbltasks (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, description TEXT, priority INT, dateadded TEXT, startdate TEXT, duedate TEXT, datefinished TEXT, status INT, addedfrom INT, rel_id INT, rel_type TEXT, is_public INT, billable INT, visible_to_client INT)');
+    $d->pdo->exec('CREATE TABLE tbltask_assigned (id INTEGER PRIMARY KEY AUTOINCREMENT, staffid INT, taskid INT, assigned_from INT)');
     $d->insert('tblstaff', ['staffid' => 7, 'firstname' => 'أندرو', 'lastname' => 'إسحاق', 'email' => 'a@x', 'active' => 1, 'admin' => 0]);
     update_option('dse_kpi_month_start_day', '26');
     $k = new Dse_kpi_model(); $k->db = $d;
@@ -1812,8 +1868,8 @@ test('بلاجين الـ KPI لوحدها (من غير الاستوديو): ا�
     foreach (dse_kpi_schema() as $t => $def) { foreach (dse_kpi_create_sql($t, $def, 'tbl', 'sqlite') as $sql) { $d->pdo->exec(str_replace('`', '"', $sql)); } }
     $d->pdo->exec('CREATE TABLE tblstaff (staffid INTEGER PRIMARY KEY, firstname TEXT, lastname TEXT, email TEXT, active INT, admin INT)');
     $d->pdo->exec('CREATE TABLE tblclients (userid INTEGER PRIMARY KEY, company TEXT)');
-    $d->pdo->exec('CREATE TABLE tbltasks (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, dateadded TEXT, startdate TEXT, duedate TEXT, datefinished TEXT, status INT, addedfrom INT)');
-    $d->pdo->exec('CREATE TABLE tbltask_assigned (id INTEGER PRIMARY KEY AUTOINCREMENT, staffid INT, taskid INT)');
+    $d->pdo->exec('CREATE TABLE tbltasks (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, description TEXT, priority INT, dateadded TEXT, startdate TEXT, duedate TEXT, datefinished TEXT, status INT, addedfrom INT, rel_id INT, rel_type TEXT, is_public INT, billable INT, visible_to_client INT)');
+    $d->pdo->exec('CREATE TABLE tbltask_assigned (id INTEGER PRIMARY KEY AUTOINCREMENT, staffid INT, taskid INT, assigned_from INT)');
     $d->insert('tblstaff', ['staffid' => 16, 'firstname' => 'مارينا', 'lastname' => 'سامح', 'email' => 'm@x', 'active' => 1, 'admin' => 0]);
     $d->insert('tbltasks', ['name' => 'متابعة', 'dateadded' => '2028-03-01 09:00:00', 'duedate' => '2028-03-01', 'datefinished' => '2028-03-01 15:00:00', 'status' => 5, 'addedfrom' => 16]);
     $d->insert('tbltask_assigned', ['staffid' => 16, 'taskid' => 1]);

@@ -544,6 +544,39 @@ class Dse_kpi_model extends App_Model
         return $this->result(100 * $ok / count($clients), $ok . ' من ' . count($clients) . ' عميل', $items);
     }
 
+    /** الخطط اللي اتطلبت (ميعادها في الشهر): اتبعتت للمراجعة في ميعادها؟ (التعديل مش بيتخصم — أول إرسال بس) */
+    private function m_plans_on_time($month)
+    {
+        [$start, $end] = $this->range($month);
+        if (!$this->has('dse_content_plans') || !$this->db->field_exists('due_date', $this->tbl('dse_content_plans'))) {
+            return $this->result(null, '');
+        }
+        $today = $this->today();
+        $rows  = $this->rows('SELECT clientid, month, due_date, submitted_at, request_reason FROM ' . $this->tbl('dse_content_plans') . ' WHERE due_date BETWEEN ? AND ? ORDER BY due_date', [$start, $end]);
+        $sum   = 0;
+        $n     = 0;
+        $items = [];
+        foreach ($rows as $r) {
+            if ($r['submitted_at']) {
+                $late = max(0, $this->days_between($r['due_date'], $r['submitted_at']));
+            } elseif ($r['due_date'] < $today) {
+                $late = $this->days_between($r['due_date'], $today);
+            } else {
+                continue; // ميعادها لسه
+            }
+            $sum += max(0, 100 - 20 * $late);
+            $n++;
+            if ($late > 0) {
+                $items[] = 'خطة ' . $r['month'] . ' — ' . $this->company($r['clientid']) . ': ميعادها ' . dse_kpi_day($r['due_date'])
+                    . ($r['submitted_at'] ? ' واتبعتت ' . dse_kpi_day($r['submitted_at']) : ' ولسه ماتبعتتش') . ' (' . $late . ' يوم) −' . min(100, 20 * $late);
+            }
+        }
+        if (!$n) {
+            return $this->result(null, 'مفيش خطط مطلوبة ميعادها جه');
+        }
+        return $this->result($sum / $n, ($n - count($items)) . ' من ' . $n . ' خطة في ميعادها', $items);
+    }
+
     /** متابعة كل عميل أسبوعيًا: أسبوع فيه حاجة اتسجلت من الموظف ده على العميل */
     private function m_client_followup($sid, $month)
     {
@@ -620,7 +653,7 @@ class Dse_kpi_model extends App_Model
             return $this->result(null, '');
         }
         $cut  = date('Y-m-d H:i:s', $this->t() - 86400);
-        $rows = $this->rows('SELECT id, clientid, alert_key, message, created_at, handled_at FROM ' . $this->tbl('dse_alerts') . " WHERE alert_key NOT IN ('wa_down','wa_up','rating_missing','rating_ask')
+        $rows = $this->rows('SELECT id, clientid, alert_key, message, created_at, handled_at FROM ' . $this->tbl('dse_alerts') . " WHERE alert_key NOT IN ('wa_down','wa_up','rating_missing','rating_ask','plan_review','plan_returned')
             AND created_at BETWEEN ? AND ? AND created_at <= ?", [$start, $end . ' 23:59:59', $cut]);
         if (!$rows) {
             return $this->result(null, 'مفيش تنبيهات');
@@ -778,6 +811,8 @@ class Dse_kpi_model extends App_Model
                 return $this->m_scripts_ready($month);
             case 'plan_ready':
                 return $this->m_plan_ready($month);
+            case 'plans_on_time':
+                return $this->m_plans_on_time($month);
             case 'client_followup':
                 return $this->m_client_followup($sid, $month);
             case 'runway':

@@ -208,6 +208,16 @@ function dse_studio_schema()
                 '`notes` TEXT NULL',
                 '`result` INT NULL',                    // اللي اتحقق فعلًا آخر الشهر
                 '`result_note` VARCHAR(255) NULL',
+                // طلب الخطة ومراجعتها (مادونا تعمل ← إبراهيم / مينا / أندرو يوافقوا)
+                '`review_status` VARCHAR(20) NULL',    // requested / submitted / approved / returned
+                '`due_date` DATE NULL',                 // ميعاد تسليم الخطة (بيتحسب في الـ KPI)
+                '`requested_at` DATETIME NULL',
+                '`request_reason` VARCHAR(20) NULL',    // new / monthly / backlog
+                '`submitted_at` DATETIME NULL',
+                '`reviewed_at` DATETIME NULL',
+                '`reviewed_by` INT NULL',
+                '`review_note` VARCHAR(500) NULL',
+                '`task_id` INT NULL',
                 '`created_by` INT NULL',
                 '`created_at` DATETIME NOT NULL',
                 '`updated_at` DATETIME NULL',
@@ -364,7 +374,11 @@ function dse_studio_default_options()
         'dse_feedback_url'         => 'https://docs.google.com/forms/d/e/1FAIpQLSdqw--gHY0XPOeyGOqTq4QvXeJBBO8arwWN669wtC3KnZmZtA/viewform?usp=pp_url&entry.878760930={client_code}&entry.220082110={post_id}',
         'dse_rules_text'           => "📌 *قواعد التعامل* — من فضلك اقراها كويس\n\n1) مواعيد التصوير بتتحجز مسبقًا.\n2) الإلغاء أو التأجيل قبل الميعاد بأقل من 24 ساعة بيتخصم من رصيد الباقة.\n3) عدم الحضور من غير إبلاغ بيتخصم من الرصيد.\n4) لو هتصور أكتر من ريل هات أكتر من لبس (لبس لكل 3 ريلز تقريبًا).\n5) السكربتات بتتبعت هنا للموافقة قبل التصوير.\n6) كل ريل ليه تعديلين بعد التسليم.\n7) الرصيد اللي ماتستخدمش في مدة الباقة مش بيترحّل للباقة الجاية.\n8) الباقة بتتفعل بعد الدفع.\n9) متبعتش باسوردات في الجروب — الأكسس بيكون بإضافتنا Partner.",
         'dse_kpi_internal_rating'  => '1',     // لينك التقييم من السيستم (بلاجين الـ KPI بتحسبه) بدل جوجل فورم
-        'dse_kpi_rating_followup_ids' => '16', // مين يتابع العملاء اللي ماقيّموش (مارينا سامح)
+        'dse_kpi_rating_followup_ids' => '16',
+        'dse_plan_staff_ids'       => '15',    // مين بيعمل الخطط الشهرية (مادونا) — لو دور "محتوى" متحدد في الـ KPI بيتاخد منه
+        'dse_plan_reviewer_ids'    => '1,2,7', // مين يراجع ويوافق على الخطة: إبراهيم · مينا · أندرو إسحاق
+        'dse_plan_days'            => '3',     // عميل جديد / جدد ← الخطة بعد كام يوم شغل
+        'dse_plan_monthly_day'     => '20',    // يوم كام في الشهر بيتطلب خطة الشهر الجاي للعملاء المكمّلين // مين يتابع العملاء اللي ماقيّموش (مارينا سامح)
         'dse_last_daily_run'       => '',
     ];
 }
@@ -372,7 +386,7 @@ function dse_studio_default_options()
 
 if (!defined('DSE_STUDIO_SCHEMA_VERSION')) {
 /** نسخة الجداول — زوّدها مع أي جدول جديد */
-    define('DSE_STUDIO_SCHEMA_VERSION', '19');
+    define('DSE_STUDIO_SCHEMA_VERSION', '20');
 }
 
 if (!function_exists('dse_studio_ensure_schema')) {
