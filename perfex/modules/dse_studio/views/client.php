@@ -585,6 +585,24 @@ $inv_name = function ($i) { return function_exists('format_invoice_number') ? fo
 <?php if (is_admin() && isset($data_counts)) { ?>
       <div class="col-md-12">
   <div class="panel_s"><div class="panel-body">
+    <details class="mbot15">
+      <summary class="bold" style="cursor:pointer;color:#4f46e5">🔗 ادمج عميل متكرر في العميل ده (<?= html_escape($client['code']); ?>)</summary>
+      <p class="mtop10">لو نفس العميل متسجل مرتين: اكتب كود العميل <b>المكرر</b>، وكل حاجته في الاستوديو هتتنقل هنا —
+        الباقات والرصيد والجلسات والبوستات والتصميمات والسكربتات والرسايل والتنبيهات وخطط المحتوى والتقييمات وجروب الواتساب — والمكرر <b>يتشال من الاستوديو</b>.
+        <br><span class="text-muted">لو الاتنين ليهم خطة لنفس الشهر، المواضيع بتتجمع هنا. لو العميل ده ليه مواعيد تنزيل، بتفضل زي ما هي. مفيش رجوع.</span></p>
+      <?= form_open(admin_url('dse_studio/merge_client/' . $cid), ['onsubmit' => "return confirm('متأكد إنك عايز تدمج العميل المكرر هنا؟ مفيش رجوع')"]); ?>
+        <div class="row">
+          <div class="col-sm-3 form-group"><label>كود العميل المكرر</label><input name="from" class="form-control input-sm" dir="ltr" placeholder="C024" required autocomplete="off"></div>
+          <div class="col-sm-3 form-group"><label>اكتبه تاني للتأكيد</label><input name="confirm" class="form-control input-sm" dir="ltr" placeholder="C024" required autocomplete="off"></div>
+          <div class="col-sm-6 form-group"><label>العميل المكرر في Perfex</label>
+            <select name="perfex" class="form-control input-sm">
+              <option value="merge">انقل فواتيره وعروض الأسعار هنا وامسحه من Perfex (لو مالوش مشاريع / عقود / تذاكر)</option>
+              <option value="keep">سيبه في Perfex زي ما هو (الاستوديو بس)</option>
+            </select></div>
+        </div>
+        <button class="btn btn-primary btn-sm">🔗 ادمج في <?= html_escape($client['code']); ?></button>
+      <?= form_close(); ?>
+    </details>
     <details>
       <summary class="text-danger bold" style="cursor:pointer">🗑 امسح العميل من الاستوديو (اتضاف أو اتسجل بالغلط)</summary>
       <p class="mtop10">هيتمسح من الـ module: <b><?= (int) $data_counts['packages']; ?></b> باقة (جديدة وقديمة) · <b><?= (int) $data_counts['sessions']; ?></b> جلسة · <b><?= (int) $data_counts['scripts']; ?></b> سكربت · <b><?= (int) $data_counts['posts']; ?></b> بوست · <b><?= (int) $data_counts['messages']; ?></b> رسالة واتساب · والتنبيهات وربط الجروب.

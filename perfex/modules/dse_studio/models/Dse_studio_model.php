@@ -759,6 +759,109 @@ class Dse_studio_model extends App_Model
         return $counts;
     }
 
+    /** "C024" / "C24" / "24" ← رقم العميل */
+    public function client_id_from_code($code)
+    {
+        $n = (int) preg_replace('/\D/', '', (string) $code);
+        if ($n <= 0) {
+            throw new Exception('اكتب كود العميل المكرر (زي C024)');
+        }
+        return $n;
+    }
+
+    /**
+     * ادمج عميل متكرر ($from) في العميل ده ($into): كل حاجته في الاستوديو بتتنقل (الباقات والرصيد والجلسات والبوستات
+     * والسكربتات والرسايل والتنبيهات والخطط والكالندر والتقييمات وجروب الواتساب)، والمكرر بيتشال من الاستوديو.
+     * للتأكيد لازم يكتب كود المكرر. بيرجع اللي اتنقل.
+     */
+    public function merge_clients($from, $into, $confirm)
+    {
+        $this->ensure_renewal_columns();
+        $from = (int) $from;
+        $into = (int) $into;
+        if ($from === $into) {
+            throw new Exception('ده نفس العميل — اكتب كود العميل التاني المكرر');
+        }
+        $a = $this->client($from); // بيرمي لو مش موجود
+        $this->client($into);
+        if (strtoupper(trim((string) $confirm)) !== $a['code']) {
+            throw new Exception('للتأكيد اكتب كود العميل المكرر ' . $a['code'] . ' بالظبط');
+        }
+        $moved = $this->client_data_counts($from);
+        // 1) بيانات العميل في الاستوديو (الجروب · الرقم · التخصص · التجديد): الناقص في الأساسي بيتاخد من المكرر
+        $x = $this->row('SELECT * FROM ' . $this->tbl('dse_clients') . ' WHERE clientid = ?', [$from]);
+        $y = $this->row('SELECT * FROM ' . $this->tbl('dse_clients') . ' WHERE clientid = ?', [$into]);
+        if ($x && !$y) {
+            $this->db->update($this->tbl('dse_clients'), ['clientid' => $into], ['clientid' => $from]);
+        } elseif ($x) {
+            $fill = [];
+            foreach ($x as $k => $v) {
+                if ($k !== 'clientid' && (string) $v !== '' && (string) ($y[$k] ?? '') === '') {
+                    $fill[$k] = $v; // الأساسي فاضي في الخانة دي ← ياخد من المكرر
+                }
+            }
+            if ($fill) {
+                $this->db->update($this->tbl('dse_clients'), $fill, ['clientid' => $into]);
+            }
+            $this->db->query('DELETE FROM ' . $this->tbl('dse_clients') . ' WHERE clientid = ?', [$from]);
+        }
+        // 2) خطط المحتوى: نفس الشهر عند الاتنين ← المواضيع بتتجمع في خطة الأساسي
+        if ($this->db->table_exists($this->tbl('dse_content_plans'))) {
+            foreach ($this->rows('SELECT * FROM ' . $this->tbl('dse_content_plans') . ' WHERE clientid = ?', [$from]) as $p) {
+                $t = $this->row('SELECT id FROM ' . $this->tbl('dse_content_plans') . ' WHERE clientid = ? AND month = ?', [$into, $p['month']]);
+                if ($t) {
+                    $this->db->query('UPDATE ' . $this->tbl('dse_content_items') . ' SET plan_id = ?, clientid = ? WHERE plan_id = ?', [(int) $t['id'], $into, (int) $p['id']]);
+                    $this->db->query('DELETE FROM ' . $this->tbl('dse_content_plans') . ' WHERE id = ?', [(int) $p['id']]);
+                } else {
+                    $this->db->update($this->tbl('dse_content_plans'), ['clientid' => $into], ['id' => (int) $p['id']]);
+                }
+            }
+        }
+        // 3) مواعيد التنزيل: لو الأساسي ليه مواعيد بتفضل زي ما هي
+        if ($this->db->table_exists($this->tbl('dse_publish_slots'))) {
+            $has = $this->row('SELECT clientid FROM ' . $this->tbl('dse_publish_slots') . ' WHERE clientid = ? LIMIT 1', [$into]);
+            $this->db->query(($has ? 'DELETE FROM ' . $this->tbl('dse_publish_slots') : 'UPDATE ' . $this->tbl('dse_publish_slots') . ' SET clientid = ' . $into) . ' WHERE clientid = ?', [$from]);
+        }
+        // 4) كل الباقي: أي جدول في الاستوديو فيه clientid
+        foreach (dse_studio_schema() as $t => $def) {
+            if (in_array($t, ['dse_clients', 'dse_content_plans', 'dse_publish_slots'], true) || !$this->db->table_exists($this->tbl($t))) {
+                continue;
+            }
+            foreach ($def['cols'] as $c) {
+                if (strpos($c, '`clientid`') === 0) {
+                    $this->db->query('UPDATE ' . $this->tbl($t) . ' SET clientid = ? WHERE clientid = ?', [$into, $from]);
+                    break;
+                }
+            }
+        }
+        $this->sync_client_packages($into);
+        return $moved + ['from_code' => $a['code'], 'from_name' => $a['company']];
+    }
+
+    /** بعد الدمج: نقل فواتير Perfex للعميل الأساسي، ولو المكرر مبقاش عليه حاجة ← يتمسح من Perfex */
+    public function merge_perfex_records($from, $into)
+    {
+        $out = ['moved' => [], 'blocking' => []];
+        foreach (['invoices' => 'فاتورة', 'estimates' => 'عرض سعر', 'creditnotes' => 'إشعار دائن'] as $t => $label) {
+            if ($this->db->table_exists($this->tbl($t)) && $this->db->field_exists('clientid', $this->tbl($t))) {
+                $n = (int) $this->row('SELECT COUNT(*) AS n FROM ' . $this->tbl($t) . ' WHERE clientid = ?', [(int) $from])['n'];
+                if ($n) {
+                    $this->db->query('UPDATE ' . $this->tbl($t) . ' SET clientid = ? WHERE clientid = ?', [(int) $into, (int) $from]);
+                    $out['moved'][] = $n . ' ' . $label;
+                }
+            }
+        }
+        foreach ([['projects', 'clientid', 'مشروع'], ['contracts', 'client', 'عقد'], ['tickets', 'userid', 'تذكرة']] as [$t, $col, $label]) {
+            if ($this->db->table_exists($this->tbl($t)) && $this->db->field_exists($col, $this->tbl($t))) {
+                $n = (int) $this->row('SELECT COUNT(*) AS n FROM ' . $this->tbl($t) . ' WHERE ' . $col . ' = ?', [(int) $from])['n'];
+                if ($n) {
+                    $out['blocking'][] = $n . ' ' . $label;
+                }
+            }
+        }
+        return $out;
+    }
+
     // =================================================================
     // الحجز
     // =================================================================

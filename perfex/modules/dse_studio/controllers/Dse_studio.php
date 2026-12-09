@@ -332,6 +332,35 @@ class Dse_studio extends AdminController
         }
     }
 
+    /** ادمج عميل متكرر في العميل ده (الأدمن بس) */
+    public function merge_client($into)
+    {
+        if (!is_admin()) {
+            access_denied(DSE_STUDIO_MODULE_NAME);
+        }
+        $m = $this->dse_studio_model;
+        try {
+            $from = $m->client_id_from_code($this->input->post('from'));
+            $n    = $m->merge_clients($from, (int) $into, $this->input->post('confirm'));
+            $msg  = '✅ ' . $n['from_code'] . ' (' . $n['from_name'] . ') اتدمج هنا: ' . $n['packages'] . ' باقة · ' . $n['sessions'] . ' جلسة · ' . $n['scripts'] . ' سكربت · ' . $n['posts'] . ' بوست · ' . $n['messages'] . ' رسالة';
+            if ($this->input->post('perfex') === 'merge') {
+                $r = $m->merge_perfex_records($from, (int) $into);
+                $msg .= $r['moved'] ? ' · اتنقل في Perfex: ' . implode('، ', $r['moved']) : '';
+                if ($r['blocking']) {
+                    $msg .= ' · ⚠️ العميل المكرر في Perfex لسه عليه ' . implode('، ', $r['blocking']) . ' — مااتمسحش، انقلهم أو امسحه بإيدك من العملاء';
+                } else {
+                    $this->load->model('clients_model');
+                    $del = $this->clients_model->delete($from);
+                    $msg .= $del === true || $del === 1 || (is_array($del) && empty($del['referenced'])) ? ' · واتمسح من Perfex' : ' · ⚠️ Perfex رفض يمسحه (عليه بيانات تانية) — امسحه بإيدك من العملاء';
+                }
+            }
+            set_alert('success', $msg);
+        } catch (Exception $e) {
+            set_alert('danger', $e->getMessage());
+        }
+        redirect(admin_url('dse_studio/client/' . (int) $into));
+    }
+
     /** مواعيد التنزيل الأسبوعية للعميل */
     public function publish_slots($clientid)
     {

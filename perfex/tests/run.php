@@ -1930,6 +1930,40 @@ test('مهامك النهارده: كل موظف بيوصله اللي متأخ�
     ok(json_decode(get_option('dse_kpi_todo_log'), true)['sent'] === $log['sent']);
 });
 
+test('دمج عميل متكرر: كل حاجته بتتنقل للأساسي (باقات · رصيد · بوستات · خطط · جروب) والمكرر بيتشال من الاستوديو', function () use ($m, $db) {
+    $m->fixed_time = strtotime('2028-06-05 10:00:00');
+    $db->insert('tblclients', ['company' => 'د/مكرر الأساسي']); $a = $db->insert_id();
+    $db->insert('tblclients', ['company' => 'د/مكرر التاني']); $b = $db->insert_id();
+    $pa = $m->create_package($a, 'أ', 5000, '2028-06-01', 30, ['reel' => 8]);
+    $pb = $m->create_package($b, 'ب', 6000, '2028-06-02', 30, ['reel' => 10, 'design' => 4]);
+    $m->publish_post($b, 'reel', 'https://instagram.com/p/dup1');
+    $m->save_client_wa($b, ['wa_group_jid' => '120363000000000999@g.us', 'specialty' => 'dentist']);
+    $m->save_client_wa($a, ['wa_phone' => '201000000001']);
+    $planA = $m->content_plan($a, '2028-06'); $planB = $m->content_plan($b, '2028-06');
+    $m->save_content_item($planB['id'], ['publish_date' => '2028-06-10', 'topic' => 'موضوع من المكرر']);
+    $m->save_content_item($planA['id'], ['publish_date' => '2028-06-11', 'topic' => 'موضوع من الأساسي']);
+    $codeB = dse_client_code($b);
+    throws(function () use ($m, $a) { $m->merge_clients($a, $a, 'x'); }, 'نفس العميل');
+    throws(function () use ($m, $a, $b) { $m->merge_clients($b, $a, 'C999'); }, 'للتأكيد اكتب كود العميل المكرر');
+    ok($m->client_id_from_code(strtolower($codeB)) === $b && $m->client_id_from_code((string) $b) === $b);
+    $n = $m->merge_clients($b, $a, $codeB);
+    ok($n['packages'] === 1 && $n['posts'] === 1 && $n['from_code'] === $codeB, json_encode($n, JSON_UNESCAPED_UNICODE));
+    ok(count(q('SELECT id FROM tbldse_packages WHERE clientid = ?', [$a])) === 2 && !q('SELECT id FROM tbldse_packages WHERE clientid = ?', [$b]), 'الباقات');
+    ok(count(q('SELECT id FROM tbldse_posts WHERE clientid = ?', [$a])) === 1, 'البوستات');
+    $x = q('SELECT * FROM tbldse_clients WHERE clientid = ?', [$a])[0];
+    ok($x['wa_group_jid'] === '120363000000000999@g.us' && $x['specialty'] === 'dentist' && $x['wa_phone'] === '201000000001' && !q('SELECT clientid FROM tbldse_clients WHERE clientid = ?', [$b]), json_encode($x, JSON_UNESCAPED_UNICODE));
+    $plans = q("SELECT id FROM tbldse_content_plans WHERE clientid IN (?, ?) AND month = '2028-06'", [$a, $b]);
+    ok(count($plans) === 1 && count(q('SELECT id FROM tbldse_content_items WHERE plan_id = ? AND clientid = ?', [$plans[0]['id'], $a])) === 2, 'خطة واحدة فيها مواضيع الاتنين');
+    foreach (dse_studio_schema() as $t => $def) { foreach ($def['cols'] as $c) { if (strpos($c, '`clientid`') === 0) { ok(!q('SELECT 1 FROM tbl' . $t . ' WHERE clientid = ?', [$b]), $t . ' لسه فيه المكرر'); } } }
+    $bal = $m->balance(q('SELECT id FROM tbldse_packages WHERE id = ?', [$pb])[0]['id']);
+    ok(isset($bal['reel']), 'رصيد الباقة اتنقل معاها');
+    // Perfex: الفواتير بتتنقل · المشاريع بتمنع المسح
+    $db->insert('tblinvoices', ['clientid' => $b, 'total' => 100, 'status' => 2, 'date' => '2028-06-01']);
+    $r = $m->merge_perfex_records($b, $a);
+    ok($r['moved'] === ['1 فاتورة'] && !q('SELECT id FROM tblinvoices WHERE clientid = ?', [$b]), json_encode($r, JSON_UNESCAPED_UNICODE));
+    $m->fixed_time = strtotime('2026-11-02 10:00:00');
+});
+
 test('بلاجين الـ KPI لوحدها (من غير الاستوديو): التاسكات شغالة والمؤشرات التانية من غير داتا', function () {
     $d = new FakeDb();
     foreach (dse_kpi_schema() as $t => $def) { foreach (dse_kpi_create_sql($t, $def, 'tbl', 'sqlite') as $sql) { $d->pdo->exec(str_replace('`', '"', $sql)); } }
