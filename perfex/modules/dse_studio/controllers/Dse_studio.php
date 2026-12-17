@@ -632,9 +632,22 @@ class Dse_studio extends AdminController
                         set_alert('success', $n ? 'اتضاف ' . $n . ' ميعاد من مواعيد التنزيل — اكتب المواضيع' : 'كل مواعيد التنزيل موجودة خلاص');
                         break;
                     case 'item':
-                        $id = (int) $this->input->post('id');
-                        $id = $m->save_content_item($plan['id'], $this->input->post(null, false) ?: [], $id ?: null);
-                        set_alert('success', 'الموضوع اتحفظ');
+                        $id   = (int) $this->input->post('id');
+                        $date = (string) $this->input->post('publish_date');
+                        $pm   = preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) ? substr($date, 0, 7) : $month;
+                        $tp   = $plan;
+                        if ($pm !== $month) { // تاريخ في شهر تاني (مثلًا يناير وانت في ديسمبر) ← الموضوع بيروح لخطة الشهر ده
+                            if ($pm < $month || $pm > date('Y-m', strtotime($month . '-01 +2 month'))) {
+                                throw new Exception('التاريخ لازم يبقى من الشهر ده لحد شهرين قدام');
+                            }
+                            $tp = $m->content_plan($clientid, $pm, true);
+                            if ($id) {
+                                $this->db->update(db_prefix() . 'dse_content_items', ['plan_id' => (int) $tp['id']], ['id' => $id, 'clientid' => (int) $clientid]);
+                            }
+                            $back = admin_url('dse_studio/media_plan/' . (int) $clientid . '?month=' . $pm);
+                        }
+                        $id = $m->save_content_item($tp['id'], $this->input->post(null, false) ?: [], $id ?: null);
+                        set_alert('success', $pm !== $month ? 'الموضوع اتحفظ في خطة ' . $pm : 'الموضوع اتحفظ');
                         $back .= '#item-' . $id;
                         break;
                     case 'from_library':

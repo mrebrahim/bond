@@ -18,7 +18,7 @@ $item_form = function ($it) use ($plan, $pillars, $statuses, $ptypes, $month, $s
     <?= form_open($self, ['class' => 'dse-item-form']); ?>
       <input type="hidden" name="action" value="item"><input type="hidden" name="id" value="<?= html_escape((string) $it['id']); ?>">
       <div class="row">
-        <div class="col-xs-6 col-sm-3 form-group"><label>تاريخ النشر</label><input type="date" name="publish_date" value="<?= html_escape($it['publish_date']); ?>" min="<?= $month; ?>-01" max="<?= date('Y-m-t', strtotime($month . '-01')); ?>" class="form-control" required></div>
+        <div class="col-xs-6 col-sm-3 form-group"><label>تاريخ النشر</label><input type="date" name="publish_date" value="<?= html_escape($it['publish_date']); ?>" min="<?= $month; ?>-01" max="<?= date('Y-m-t', strtotime($month . '-01 +2 month')); ?>" class="form-control" required></div>
         <div class="col-xs-6 col-sm-3 form-group"><label>النوع</label><select name="type" class="form-control"><?php foreach ($ptypes as $k => $t) { ?><option value="<?= $k; ?>" <?= $it['type'] === $k ? 'selected' : ''; ?>><?= $t['label']; ?></option><?php } ?></select></div>
         <div class="col-xs-6 col-sm-3 form-group"><label>العمود</label><select name="pillar" class="form-control"><?php foreach ($pillars as $k => $l) { ?><option value="<?= $k; ?>" <?= $it['pillar'] === $k ? 'selected' : ''; ?>><?= $l; ?></option><?php } ?></select></div>
         <div class="col-xs-6 col-sm-3 form-group"><label>الحالة</label><select name="status" class="form-control"><?php foreach ($statuses as $k => $l) { ?><option value="<?= $k; ?>" <?= $it['status'] === $k ? 'selected' : ''; ?>><?= $l[0]; ?></option><?php } ?></select></div>
