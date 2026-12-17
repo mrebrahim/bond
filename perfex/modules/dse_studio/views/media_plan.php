@@ -11,14 +11,16 @@ $next     = date('Y-m', strtotime($month . '-01 +1 month'));
 $base     = admin_url('dse_studio/media_plan/' . (int) $client['userid']);
 $cid      = (int) $client['userid'];
 $self     = $base . '?month=' . $month; // form_open($self) في CI بيروح للصفحة الرئيسية — لازم الـ URL كامل
-$item_form = function ($it) use ($plan, $pillars, $statuses, $ptypes, $month, $self) {
+[$r_from, $r_to] = $range ?? [$month . '-01', date('Y-m-t', strtotime($month . '-01'))]; // فترة الخطة = فترة الباقة (مثلًا 17/12 → 16/1)
+$r_default = (date('Y-m-d') >= $r_from && date('Y-m-d') <= $r_to) ? date('Y-m-d') : $r_from;
+$item_form = function ($it) use ($plan, $pillars, $statuses, $ptypes, $month, $self, $r_from, $r_default) {
     $new = !$it;
-    $it  = $it ?: ['id' => '', 'publish_date' => date('Y-m') === $month ? date('Y-m-d') : $month . '-01', 'type' => 'reel', 'pillar' => 'educational', 'status' => 'idea', 'topic' => '', 'hook' => '', 'cta' => '', 'script' => '', 'post_url' => '', 'notes' => '', 'viral' => 0, 'views' => null];
+    $it  = $it ?: ['id' => '', 'publish_date' => $r_default, 'type' => 'reel', 'pillar' => 'educational', 'status' => 'idea', 'topic' => '', 'hook' => '', 'cta' => '', 'script' => '', 'post_url' => '', 'notes' => '', 'viral' => 0, 'views' => null];
     ob_start(); ?>
     <?= form_open($self, ['class' => 'dse-item-form']); ?>
       <input type="hidden" name="action" value="item"><input type="hidden" name="id" value="<?= html_escape((string) $it['id']); ?>">
       <div class="row">
-        <div class="col-xs-6 col-sm-3 form-group"><label>تاريخ النشر</label><input type="date" name="publish_date" value="<?= html_escape($it['publish_date']); ?>" min="<?= $month; ?>-01" max="<?= date('Y-m-t', strtotime($month . '-01 +2 month')); ?>" class="form-control" required></div>
+        <div class="col-xs-6 col-sm-3 form-group"><label>تاريخ النشر</label><input type="date" name="publish_date" value="<?= html_escape($it['publish_date']); ?>" min="<?= $r_from; ?>" max="<?= date('Y-m-t', strtotime($month . '-01 +2 month')); ?>" class="form-control" required></div>
         <div class="col-xs-6 col-sm-3 form-group"><label>النوع</label><select name="type" class="form-control"><?php foreach ($ptypes as $k => $t) { ?><option value="<?= $k; ?>" <?= $it['type'] === $k ? 'selected' : ''; ?>><?= $t['label']; ?></option><?php } ?></select></div>
         <div class="col-xs-6 col-sm-3 form-group"><label>العمود</label><select name="pillar" class="form-control"><?php foreach ($pillars as $k => $l) { ?><option value="<?= $k; ?>" <?= $it['pillar'] === $k ? 'selected' : ''; ?>><?= $l; ?></option><?php } ?></select></div>
         <div class="col-xs-6 col-sm-3 form-group"><label>الحالة</label><select name="status" class="form-control"><?php foreach ($statuses as $k => $l) { ?><option value="<?= $k; ?>" <?= $it['status'] === $k ? 'selected' : ''; ?>><?= $l[0]; ?></option><?php } ?></select></div>
@@ -41,7 +43,7 @@ $item_form = function ($it) use ($plan, $pillars, $statuses, $ptypes, $month, $s
 <div id="wrapper"><div class="content dse-media">
   <div class="panel_s"><div class="panel-body">
     <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between">
-      <h4 class="tw-font-semibold" style="margin:0">📅 كالندر <?= html_escape($client['company']); ?> — <?= html_escape($month); ?></h4>
+      <h4 class="tw-font-semibold" style="margin:0">📅 كالندر <?= html_escape($client['company']); ?> — <?= html_escape($month); ?> <small class="text-muted">(الفترة <?= dse_day($r_from); ?> → <?= dse_day($r_to); ?>)</small></h4>
       <div>
         <select class="form-control input-sm" style="display:inline-block;width:auto" onchange="location.href='<?= admin_url('dse_studio/media_plan/'); ?>'+this.value+'?month=<?= $month; ?>'">
           <?php foreach ($clients as $c) { ?><option value="<?= (int) $c['clientid']; ?>" <?= (int) $c['clientid'] === $cid ? 'selected' : ''; ?>><?= html_escape($c['company']); ?></option><?php } ?>
@@ -180,7 +182,7 @@ $item_form = function ($it) use ($plan, $pillars, $statuses, $ptypes, $month, $s
               <?php if ($lb['script']) { ?><details class="small"><summary>السكربت</summary><div style="white-space:pre-wrap"><?= html_escape($lb['script']); ?></div></details><?php } ?>
               <?= form_open($self, ['class' => 'form-inline mtop5']); ?>
                 <input type="hidden" name="action" value="from_library"><input type="hidden" name="item_id" value="<?= (int) $lb['id']; ?>">
-                <input type="date" name="publish_date" value="<?= date('Y-m') === $month ? date('Y-m-d') : $month . '-01'; ?>" min="<?= $month; ?>-01" max="<?= date('Y-m-t', strtotime($month . '-01')); ?>" class="form-control input-sm" required>
+                <input type="date" name="publish_date" value="<?= $r_default; ?>" min="<?= $r_from; ?>" max="<?= $r_to; ?>" class="form-control input-sm" required>
                 <button class="btn btn-default btn-xs">➕ خده للشهر ده</button>
               <?= form_close(); ?>
             </div>

@@ -849,7 +849,7 @@ test('كالندر المحتوى: هدف الشهر + CTA · المواضيع �
     $m->save_content_item($p['id'], ['topic' => '3 غلطات في تنضيف السنان', 'hook' => 'إنت بتغسل سنانك غلط', 'script' => 'الهوك… المشكلة… الحل… اكتب احجز', 'status' => 'script'], $id);
     throws(function () use ($m, $p, $id) { $m->save_content_item($p['id'], ['status' => 'published'], $id); }, 'لينك البوست');
     $m->save_content_item($p['id'], ['status' => 'published', 'post_url' => 'https://instagram.com/p/1'], $id);
-    throws(function () use ($m, $p) { $m->save_content_item($p['id'], ['publish_date' => '2026-12-02', 'topic' => 'x']); }, 'جوه شهر 2026-11');
+    throws(function () use ($m, $p) { $m->save_content_item($p['id'], ['publish_date' => '2026-12-02', 'topic' => 'x']); }, 'جوه فترة الخطة');
     $new = $m->save_content_item($p['id'], ['publish_date' => '2026-11-15', 'type' => 'podcast', 'pillar' => 'trust', 'topic' => 'حلقة: قصة حالة']);
     ok($m->content_item($new)['cta'] === 'اكتب "احجز" وهنبعتلك لينك العيادة', 'الـ CTA الفاضي = CTA الشهر');
     $m->delete_content_item($new);
@@ -1961,6 +1961,34 @@ test('دمج عميل متكرر: كل حاجته بتتنقل للأساسي (�
     $db->insert('tblinvoices', ['clientid' => $b, 'total' => 100, 'status' => 2, 'date' => '2028-06-01']);
     $r = $m->merge_perfex_records($b, $a);
     ok($r['moved'] === ['1 فاتورة'] && !q('SELECT id FROM tblinvoices WHERE clientid = ?', [$b]), json_encode($r, JSON_UNESCAPED_UNICODE));
+    $m->fixed_time = strtotime('2026-11-02 10:00:00');
+});
+
+test('خطة المحتوى ماشية بفترة الباقة (17/12 → 16/1) مش بالشهر', function () use ($m, $db) {
+    $m->fixed_time = strtotime('2028-12-17 10:00:00');
+    $db->insert('tblclients', ['company' => 'د/فترة الباقة']); $c = $db->insert_id();
+    $pkg = $m->create_package($c, 'Growth', 8000, '2028-12-17', 31, ['reel' => 8]);
+    $end = q('SELECT end_date FROM tbldse_packages WHERE id = ?', [$pkg])[0]['end_date'];
+    [$a, $b] = $m->plan_range($c, '2028-12');
+    ok($a === '2028-12-17' && $b === $end && $b >= '2029-01-15', $a . ' → ' . $b);
+    // يناير: بيبدأ بعد آخر يوم في باقة ديسمبر
+    [$ja, $jb] = $m->plan_range($c, '2029-01');
+    ok($ja === date('Y-m-d', strtotime($end) + 86400) && $jb === '2029-01-31', $ja . ' → ' . $jb);
+    ok($m->plan_month_for_date($c, '2029-01-10') === '2028-12', '10/1 تبع خطة ديسمبر');
+    ok($m->plan_month_for_date($c, '2028-12-20') === '2028-12');
+    ok($m->plan_month_for_date($c, '2029-01-31') === '2029-01');
+    // عميل من غير باقة ← الشهر كله
+    $db->insert('tblclients', ['company' => 'د/من غير باقة']); $c2 = $db->insert_id();
+    ok($m->plan_range($c2, '2028-12') === ['2028-12-01', '2028-12-31']);
+    // املا الشهر: من 17/12 لحد آخر الباقة (الأحد ريل)
+    $p = $m->content_plan($c, '2028-12', true);
+    $m->save_publish_slots($c, [0 => 'reel']);
+    $n = $m->fill_plan_from_schedule($p['id']);
+    $dates = array_column($m->content_items($p['id']), 'publish_date');
+    ok(min($dates) >= '2028-12-17' && max($dates) > '2028-12-31' && max($dates) <= $end, json_encode($dates));
+    // موضوع يوم 10/1 بيتحفظ في خطة ديسمبر · يوم 10/12 مرفوض
+    ok($m->save_content_item($p['id'], ['publish_date' => '2029-01-10', 'type' => 'reel', 'pillar' => 'educational', 'topic' => 'x']) > 0);
+    throws(function () use ($m, $p) { $m->save_content_item($p['id'], ['publish_date' => '2028-12-10', 'type' => 'reel', 'pillar' => 'educational', 'topic' => 'x']); }, 'فترة الخطة');
     $m->fixed_time = strtotime('2026-11-02 10:00:00');
 });
 

@@ -2757,8 +2757,9 @@ class Dse_studio_model extends App_Model
         }
         $old  = $id ? $this->content_item($id) : null;
         $date = (string) ($d['publish_date'] ?? ($old['publish_date'] ?? ''));
-        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) || substr($date, 0, 7) !== $plan['month']) {
-            throw new Exception('تاريخ النشر لازم يبقى جوه شهر ' . $plan['month']);
+        [$ra, $rb] = $this->plan_range($plan['clientid'], $plan['month']);
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) || $date < $ra || $date > $rb) {
+            throw new Exception('تاريخ النشر لازم يبقى جوه فترة الخطة (' . dse_day($ra) . ' – ' . dse_day($rb) . ')');
         }
         $type   = (string) ($d['type'] ?? ($old['type'] ?? 'reel'));
         $pillar = (string) ($d['pillar'] ?? ($old['pillar'] ?? 'educational'));
@@ -2877,6 +2878,41 @@ class Dse_studio_model extends App_Model
         return $it;
     }
 
+    /**
+     * فترة خطة الشهر = فترة الباقة: لو العميل باقته بدأت في الشهر ده (مثلًا 17/12) ← من 17/12 لحد آخر يوم في الباقة (16/1).
+     * لو مفيش باقة بدأت في الشهر ← الشهر كله، من بعد آخر يوم في باقة الشهر اللي فات لو كانت داخلة فيه.
+     * بيرجع [من, لحد].
+     */
+    public function plan_range($clientid, $month)
+    {
+        $first = $month . '-01';
+        $last  = date('Y-m-t', strtotime($first));
+        $pkg   = $this->row('SELECT start_date, end_date FROM ' . $this->tbl('dse_packages') . " WHERE clientid = ? AND status <> 'cancelled' AND (historic IS NULL OR historic = 0)
+            AND start_date BETWEEN ? AND ? ORDER BY start_date DESC, id DESC LIMIT 1", [(int) $clientid, $first, $last]);
+        if ($pkg) {
+            return [$pkg['start_date'], max($pkg['start_date'], $pkg['end_date'])];
+        }
+        $prev = $this->row('SELECT end_date FROM ' . $this->tbl('dse_packages') . " WHERE clientid = ? AND status <> 'cancelled' AND (historic IS NULL OR historic = 0)
+            AND start_date BETWEEN ? AND ? ORDER BY start_date DESC, id DESC LIMIT 1", [(int) $clientid, date('Y-m-01', strtotime($first . ' -1 month')), date('Y-m-d', strtotime($first) - 86400)]);
+        if ($prev && $prev['end_date'] >= $first && $prev['end_date'] < $last) {
+            $first = date('Y-m-d', strtotime($prev['end_date']) + 86400); // أول الشهر تبع خطة الباقة اللي فاتت
+        }
+        return [$first, $last];
+    }
+
+    /** التاريخ ده تبع خطة أنهي شهر؟ (17/1 ممكن يبقى تبع خطة ديسمبر لو الباقة من 17/12 لـ 16/1) */
+    public function plan_month_for_date($clientid, $date)
+    {
+        $m = substr($date, 0, 7);
+        foreach ([date('Y-m', strtotime($m . '-01 -1 month')), $m] as $mm) {
+            [$a, $b] = $this->plan_range($clientid, $mm);
+            if ($date >= $a && $date <= $b) {
+                return $mm;
+            }
+        }
+        return $m;
+    }
+
     /** املا الشهر من مواعيد التنزيل: خانة فاضية لكل ميعاد (مبيكررش اللي موجود) ← بيرجع كام اتضاف */
     public function fill_plan_from_schedule($plan_id)
     {
@@ -2898,9 +2934,9 @@ class Dse_studio_model extends App_Model
             }
         }
         $n = 0;
-        $days = (int) date('t', strtotime($plan['month'] . '-01'));
-        for ($d = 1; $d <= $days; $d++) {
-            $date = $plan['month'] . '-' . sprintf('%02d', $d);
+        [$ra, $rb] = $this->plan_range($plan['clientid'], $plan['month']); // فترة الباقة (17/12 → 16/1) أو الشهر
+        for ($ts = strtotime($ra); $ts <= strtotime($rb); $ts += 86400) {
+            $date = date('Y-m-d', $ts);
             $wd   = (int) date('w', strtotime($date));
             if (!isset($slots[$wd]) || isset($have[$date . '|' . $slots[$wd]])) {
                 continue;

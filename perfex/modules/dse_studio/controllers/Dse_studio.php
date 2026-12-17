@@ -634,11 +634,12 @@ class Dse_studio extends AdminController
                     case 'item':
                         $id   = (int) $this->input->post('id');
                         $date = (string) $this->input->post('publish_date');
-                        $pm   = preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) ? substr($date, 0, 7) : $month;
+                        // التاريخ تبع خطة أنهي فترة؟ (باقة 17/12 → 16/1: يوم 10/1 لسه تبع خطة ديسمبر)
+                        $pm   = preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) ? $m->plan_month_for_date($clientid, $date) : $month;
                         $tp   = $plan;
-                        if ($pm !== $month) { // تاريخ في شهر تاني (مثلًا يناير وانت في ديسمبر) ← الموضوع بيروح لخطة الشهر ده
+                        if ($pm !== $month) { // تاريخ بعد فترة الخطة دي ← الموضوع بيروح لخطة الفترة اللي بعدها
                             if ($pm < $month || $pm > date('Y-m', strtotime($month . '-01 +2 month'))) {
-                                throw new Exception('التاريخ لازم يبقى من الشهر ده لحد شهرين قدام');
+                                throw new Exception('التاريخ لازم يبقى جوه فترة الخطة دي أو لحد شهرين قدام');
                             }
                             $tp = $m->content_plan($clientid, $pm, true);
                             if ($id) {
@@ -688,7 +689,7 @@ class Dse_studio extends AdminController
         $plan   = $m->content_plan($clientid, $month);
         $items  = $plan ? $m->content_items($plan['id']) : [];
         $this->load->view('media_plan', [
-            'title' => 'كالندر ' . $client['company'], 'client' => $client, 'month' => $month, 'plan' => $plan, 'items' => $items,
+            'title' => 'كالندر ' . $client['company'], 'client' => $client, 'month' => $month, 'plan' => $plan, 'items' => $items, 'range' => $m->plan_range($clientid, $month),
             'summary' => $plan ? $m->content_summary($plan, $items) : null, 'slots' => $m->publish_slots($clientid),
             'clients' => $m->content_overview($month), 'open' => (int) $this->input->get('item'), 'can_review' => $m->can_review_plan(), 'plan_state' => $m->plan_state($plan),
             'library' => $client['specialty'] ? array_values(array_filter($m->content_library($client['specialty'], '', '', 30), function ($r) use ($clientid) { return (int) $r['clientid'] !== (int) $clientid; })) : [],
