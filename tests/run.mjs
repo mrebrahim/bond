@@ -612,5 +612,54 @@ await test('الـ views كلها بتتقري', async () => {
                    'v_today_sessions', 'v_meter_status', 'v_alert_outbox']) await rows(`select * from ${v}`);
 });
 
+
+// ---- 019: إيجنت المبيعات ----
+await test('إيجنت المبيعات: الليد بيتسجل برقم دولي ومبيتكررش', async () => {
+  const a = await val(`select sales_upsert_lead('{"phone":"٠١٠ 1234 5678","name":"أحمد","spec":"أسنان"}'::jsonb)`);
+  assert(a.is_new === true && a.lead.phone === '201012345678', JSON.stringify(a));
+  const b = await val(`select sales_upsert_lead('{"phone":"01012345678","clinic":"عيادات النور"}'::jsonb)`);
+  assert(b.is_new === false && b.lead.name === 'أحمد' && b.lead.clinic === 'عيادات النور', JSON.stringify(b));
+  assert(Number(await val('select count(*) from sales_leads')) === 1);
+  await throws(`select sales_upsert_lead('{"phone":"123"}'::jsonb)`, [], 'رقم الواتساب');
+});
+await test('إيجنت المبيعات: المواعيد المعروضة في أيام وساعات الشغل ومش يوم الجمعة', async () => {
+  const s = await rows(`select s, extract(dow from s at time zone 'Africa/Cairo')::int as dow,
+                               extract(hour from s at time zone 'Africa/Cairo')::int as h from sales_free_slots(2) s`);
+  assert(s.length === 2, JSON.stringify(s));
+  for (const x of s) assert(x.dow !== 5 && x.h >= 10 && x.h <= 20 && new Date(x.s) > new Date(), JSON.stringify(x));
+  assert(s[0].h !== s[1].h, 'المفروض ميعادين في وقتين مختلفين');
+});
+await test('إيجنت المبيعات: الحجز بيمنع التضارب وبرّه أوقات الشغل', async () => {
+  const lead = await val(`select id from sales_leads where phone = '201012345678'`);
+  const other = (await val(`select sales_upsert_lead('{"phone":"01112345678"}'::jsonb)`)).lead.id;
+  const slot = await val(`select sales_free_slots(1)`);
+  const b = await one(`select * from sales_book($1, $2, 'شارع التحرير')`, [lead, slot]);
+  assert(b.status === 'booked' && b.meeting_address === 'شارع التحرير', JSON.stringify(b));
+  await throws(`select sales_book($1, $2::timestamptz + interval '30 minutes')`, [other, slot], 'زيارة تانية');
+  await throws(`select sales_book($1, (cairo_today() + 3 || ' 03:00')::timestamp at time zone 'Africa/Cairo')`, [other], '');
+  await throws(`select sales_book($1, now() - interval '1 day')`, [other], 'قريب أوي');
+  // نفس الدكتور يقدر يغيّر ميعاده من غير ما يتعارض مع نفسه
+  await db.query(`select sales_book($1, $2::timestamptz + interval '30 minutes')`, [lead, slot]);
+  const next = await val(`select sales_free_slots(1)`);
+  assert(Math.abs(new Date(next) - new Date(slot)) >= 60 * 60 * 1000, 'الميعاد المحجوز اتعرض تاني');
+});
+await test('إيجنت المبيعات: المتابعة بتقف بعد 4 مرات والتذكير مبيتكررش', async () => {
+  const other = await val(`select id from sales_leads where phone = '201112345678'`);
+  await db.query(`update sales_leads set next_followup_at = now() - interval '1 minute' where id = $1`, [other]);
+  for (let i = 0; i < 4; i++) await db.query(`select sales_mark_job($1, 'followup')`, [other]);
+  const l = await one('select status, followup_step, next_followup_at from sales_leads where id = $1', [other]);
+  assert(l.status === 'cold' && l.followup_step === 4 && l.next_followup_at === null, JSON.stringify(l));
+  const lead = await val(`select id from sales_leads where phone = '201012345678'`);
+  await db.query(`update sales_leads set meeting_at = now() + interval '1 hour' where id = $1`, [lead]);
+  assert((await rows(`select * from sales_due() where kind = 'remind_2h'`)).length === 1);
+  await db.query(`select sales_mark_job($1, 'remind_2h')`, [lead]);
+  assert((await rows(`select * from sales_due() where kind = 'remind_2h'`)).length === 0);
+});
+await test('إيجنت المبيعات: الجداول مقفولة على غير المبيعات', async () => {
+  const pol = await rows(`select tablename, policyname from pg_policies where tablename in ('sales_leads','sales_messages')`);
+  assert(pol.length === 2, JSON.stringify(pol));
+  assert((await val(`select relrowsecurity from pg_class where relname = 'sales_leads'`)) === true);
+});
+
 console.log(`\n${passed} passed · ${failed} failed`);
 process.exit(failed ? 1 : 0);

@@ -81,3 +81,15 @@ select cancel_subscription(sub_id, 'السبب');
 ## الاختبار
 
 `node tests/run.mjs` — 48 سيناريو على Postgres حقيقي (PGlite).
+
+## إيجنت المبيعات (`019_sales_agent` + `functions/sales-agent`)
+دكاترة بيسجلوا من لاندنج بوند → تحليل ظهور العيادة (Apify + Claude) → رسالة واتساب فيها ميعادين → الإيجنت بيرد ويثبت الميعاد ويبلّغ إبراهيم.
+
+- الإيجنت بيرد **بس** على الأرقام اللي في `sales_leads`. أي حد تاني بيكلم الرقم مبيتردش عليه.
+- لو حد من الفريق رد بإيده على دكتور، الإيجنت بيسكت على المحادثة دي (`bot_paused`).
+- مقفول افتراضيًا: `settings.sales_bot_enabled = false`. لازم يتفتح بعد التجربة.
+- Secrets: `ANTHROPIC_API_KEY` · `APIFY_TOKEN` · (`EVO_API_KEY` موجود). اختياري: `SALES_EVO_INSTANCE` (الافتراضي `bond-heba`).
+- Deploy من غير JWT: `supabase functions deploy sales-agent --no-verify-jwt`.
+- الليدز: لينك `…/functions/v1/sales-agent?src=lead&token=<wa_webhook_token>` يتحط في `N8N_WEBHOOK_URL` بتاع اللاندنج.
+- الردود: webhook رقم المبيعات في Evolution (`MESSAGES_UPSERT`) على `…/functions/v1/sales-agent?src=wa&token=<wa_webhook_token>`.
+- `settings.sales_notify_phone` = رقم اللي بيتبلّغ بالحجوزات.
