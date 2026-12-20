@@ -58,12 +58,26 @@ $closed_pkgs = array_values(array_filter($packages, function ($p) { return !in_a
             </div>
             <div class="col-sm-3 col-xs-6">
               <div class="dse-stat">
-                <?php if ($package) { ?>
+                <?php
+                // الرصيد الباقي من كل الباقات المفتوحة مع بعض (مش الباقة اللي بتخلص الأول بس) — الأنواع اللي ليها رصيد فعلًا
+                $agg = []; $per = []; $last_end = null;
+                foreach ($open_pkgs as $op) {
+                    $pp = [];
+                    foreach ($balances[$op['id']] ?? [] as $type => $b) {
+                        if ($b['total'] <= 0) { continue; }
+                        $agg[$type] = ($agg[$type] ?? 0) + $b['remaining'];
+                        $pp[] = dse_num($b['remaining']) . ' ' . dse_unit($type);
+                    }
+                    $per[] = html_escape($op['name']) . ' (' . dse_day($op['start_date']) . '→' . dse_day($op['end_date']) . '): ' . ($pp ? implode(' · ', $pp) : 'خلصت');
+                    if (!$last_end || $op['end_date'] > $last_end) { $last_end = $op['end_date']; }
+                }
+                ?>
+                <?php if ($open_pkgs) { ?>
                   <div class="dse-stat-num dse-stat-sm">
-                    <?php $parts = []; foreach ($balance as $type => $b) { $parts[] = '<b>' . dse_num($b['remaining']) . '</b> ' . dse_unit($type); } echo implode(' · ', $parts) ?: '0'; ?>
+                    <?php $parts = []; foreach ($agg as $type => $r) { $parts[] = '<b>' . dse_num($r) . '</b> ' . dse_unit($type); } echo $parts ? implode(' · ', $parts) : '<span class="text-muted">0 — خلصت</span>'; ?>
                   </div>
-                  <div>فاضل من الباقة</div>
-                  <small class="text-muted"><?= html_escape($package['name']); ?> · لحد <?= dse_day($package['end_date']); ?></small>
+                  <div>فاضل من <?= count($open_pkgs) > 1 ? count($open_pkgs) . ' باقات' : 'الباقة'; ?></div>
+                  <small class="text-muted"><?= count($open_pkgs) > 1 ? implode('<br>', $per) : html_escape($open_pkgs[0]['name']) . ' · لحد ' . dse_day($open_pkgs[0]['end_date']); ?></small>
                 <?php } else { ?>
                   <div class="dse-stat-num text-warning">—</div>
                   <div>مفيش باقة شغالة</div>

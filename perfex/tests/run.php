@@ -2027,6 +2027,16 @@ test('بطاقة العميل: جه كام مرة · مجاش · محجوز · �
     ok(strpos($h, '⚙️ إدارة الباقة') !== false && strpos($h, 'سجّل الدفعة') !== false && strpos($h, '📜 سجل الباقة') !== false && strpos($h, 'مقدم') !== false, 'الفورمات اتلمّت تحت إدارة الباقة والسجل');
     ok(strpos($h, 'name="amount" min="1" max="3000" step="0.01" value="1500"') !== false, 'المبلغ الافتراضي في سجّل دفعة = القسط الجاي');
     ok(strpos($h, ': · ') === false);
+    // باقة تانية مفتوحة (4 ساعات فيديو) ← الكارت فوق بيجمع الاتنين ومش بيعرض الأنواع اللي رصيدها 0
+    $pkg2 = $m->create_package($c, 'Customize', 5000, '2026-11-20', 7, ['trainer_hours' => 4]);
+    $sum2 = $m->client_summary($c);
+    $two = function ($f) use ($sum2) { $o = []; foreach ($sum2['packages'] as $p) { $o[$p['id']] = $f($p); } return $o; };
+    $h2 = render('client', $sum2 + ['studios' => $m->studios(), 'staff' => [], 'sessions' => [], 'scripts' => [], 'posts' => [], 'outbox' => [], 'invoices' => [],
+        'balances' => $two(function ($p) use ($m) { return $m->balance($p['id']); }), 'pkg_invoices' => $two(function ($p) use ($m) { return $m->package_invoices($p['id']); }),
+        'pkg_events' => $two(function ($p) use ($m) { return $m->package_events($p['id']); }), 'pkg_paid' => $two(function ($p) use ($m) { return $m->package_paid_amount($p); }),
+        'pkg_busy' => $two(function ($p) use ($m) { return $m->package_has_activity($p['id']); }), 'pkg_payments' => $two(function ($p) use ($m) { return $m->package_payments($p['id']); }),
+        'pkg_installments' => $two(function ($p) use ($m) { return $m->package_installments($p['id']); }), 'pkg_services' => [], 'free_invoices' => [], 'pay_modes' => $m->payment_modes(), 'slots' => [], 'runways' => []]);
+    ok(strpos($h2, 'فاضل من 2 باقات') !== false && strpos($h2, '<b>4</b> ساعة') !== false && strpos($h2, '<b>2</b> ريل') !== false && strpos($h2, '<b>0</b> تصميم') === false, 'الكارت بيجمع الباقتين');
     $m->fixed_time = strtotime('2026-11-02 10:00:00');
 });
 

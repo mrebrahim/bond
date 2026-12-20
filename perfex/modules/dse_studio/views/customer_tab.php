@@ -23,10 +23,16 @@ $ist = ['paid' => ['✅ اتدفع', 'success'], 'partial' => ['جزء اتدف�
       <small class="text-muted"><?= $v['last_done'] ? 'آخر مرة ' . dse_day($v['last_done']) : 'مصوّرش لسه'; ?><?= $v['no_show'] ? ' · مجاش ' . (int) $v['no_show'] : ''; ?><?= $v['booked'] ? ' · محجوز ' . (int) $v['booked'] : ''; ?></small>
     </div></div>
     <div class="col-sm-3 col-xs-6"><div style="border:1px solid #e5e7eb;border-radius:10px;padding:10px;text-align:center">
-      <?php if ($sum['package']) { ?>
-        <div style="font-size:18px;font-weight:700"><?php $parts = []; foreach ($sum['balance'] as $t => $b) { $parts[] = dse_num($b['remaining']) . ' ' . dse_unit($t); } echo implode(' · ', $parts) ?: '0'; ?></div>
-        <div>فاضل من الباقة</div>
-        <small class="text-muted"><?= html_escape($sum['package']['name']); ?> · لحد <?= dse_day($sum['package']['end_date']); ?></small>
+      <?php
+      // كل الباقات المفتوحة مع بعض — الأنواع اللي ليها رصيد بس
+      $open = array_values(array_filter($sum['packages'], function ($p) { return in_array($p['status'], ['pending', 'active'], true); }));
+      $agg = []; $last = null;
+      foreach ($open as $op) { foreach ($CI->dse_studio_model->balance($op['id']) as $t => $b) { if ($b['total'] > 0) { $agg[$t] = ($agg[$t] ?? 0) + $b['remaining']; } } if (!$last || $op['end_date'] > $last) { $last = $op['end_date']; } }
+      ?>
+      <?php if ($open) { ?>
+        <div style="font-size:18px;font-weight:700"><?php $parts = []; foreach ($agg as $t => $r) { $parts[] = dse_num($r) . ' ' . dse_unit($t); } echo $parts ? implode(' · ', $parts) : '0 — خلصت'; ?></div>
+        <div>فاضل من <?= count($open) > 1 ? count($open) . ' باقات' : 'الباقة'; ?></div>
+        <small class="text-muted"><?= count($open) > 1 ? 'آخرها لحد ' . dse_day($last) : html_escape($open[0]['name']) . ' · لحد ' . dse_day($open[0]['end_date']); ?></small>
       <?php } else { ?>
         <div style="font-size:18px;font-weight:700" class="text-warning">مفيش باقة شغالة</div>
         <small class="text-muted">بتتفعل لما تتسجل عليها دفعة</small>
