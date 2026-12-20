@@ -3535,7 +3535,58 @@ class Dse_studio_model extends App_Model
             'delivered'=> $pkg ? $this->delivered($pkg['id']) : [],
             'packages' => $this->client_packages($clientid),
             'next'     => $this->row('SELECT s.*, st.name AS studio FROM ' . $this->tbl('dse_sessions') . ' s JOIN ' . $this->tbl('dse_studios') . " st ON st.id = s.studio_id WHERE s.clientid = ? AND s.status = 'booked' AND s.start_at >= ? ORDER BY s.start_at LIMIT 1", [(int) $clientid, $this->now()]),
+            'report'   => $this->client_report($clientid),
         ];
+    }
+
+    /**
+     * بطاقة العميل: جه كام مرة · مجاش كام · محجوز كام · آخر تصوير — والفلوس على الباقات المفتوحة
+     * (pending/active): السعر، المدفوع، الباقي، القسط الجاي، الأقساط المتأخرة.
+     */
+    public function client_report($clientid)
+    {
+        $clientid = (int) $clientid;
+        $v = ['done' => 0, 'no_show' => 0, 'booked' => 0, 'cancelled' => 0, 'late_cancel' => 0, 'last_done' => null, 'first_done' => null, 'shot' => 0.0];
+        foreach ($this->rows('SELECT status, COUNT(*) n, SUM(late_cancel) lc, SUM(actual_qty) q, MIN(start_at) a, MAX(start_at) z FROM ' . $this->tbl('dse_sessions') . ' WHERE clientid = ? GROUP BY status', [$clientid]) as $r) {
+            if (!isset($v[$r['status']])) {
+                continue;
+            }
+            $v[$r['status']] = (int) $r['n'];
+            if ($r['status'] === 'done') {
+                $v['last_done']  = $r['z'];
+                $v['first_done'] = $r['a'];
+                $v['shot']       = (float) $r['q'];
+            }
+            if ($r['status'] === 'cancelled') {
+                $v['late_cancel'] = (int) $r['lc'];
+            }
+        }
+        $m = ['packages' => 0, 'price' => 0.0, 'paid' => 0.0, 'left' => 0.0, 'next' => null, 'overdue' => 0, 'overdue_amount' => 0.0, 'unpaid_count' => 0];
+        foreach ($this->client_packages($clientid) as $p) {
+            if (!in_array($p['status'], ['pending', 'active'], true)) {
+                continue;
+            }
+            $paid = $this->package_paid_amount($p);
+            $m['packages']++;
+            $m['price'] += (float) $p['price'];
+            $m['paid']  += $paid;
+            $m['left']  += max(0, (float) $p['price'] - $paid);
+            foreach ($this->package_installments($p['id']) as $x) {
+                if ($x['state'] === 'paid') {
+                    continue;
+                }
+                $m['unpaid_count']++;
+                if ($x['state'] === 'overdue') {
+                    $m['overdue']++;
+                    $m['overdue_amount'] += (float) $x['unpaid'];
+                }
+                if (!$m['next'] || $x['due_date'] < $m['next']['due_date']) {
+                    $m['next'] = ['due_date' => $x['due_date'], 'amount' => (float) $x['unpaid'], 'state' => $x['state'], 'days' => (int) $x['days'], 'package' => $p['name']];
+                }
+            }
+        }
+        $m['left'] = round($m['left'], 2);
+        return ['visits' => $v, 'money' => $m];
     }
 
     public function clients_with_packages()

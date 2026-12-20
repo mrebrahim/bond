@@ -1992,6 +1992,44 @@ test('خطة المحتوى ماشية بفترة الباقة (17/12 → 16/1) 
     $m->fixed_time = strtotime('2026-11-02 10:00:00');
 });
 
+test('بطاقة العميل: جه كام مرة · مجاش · محجوز · المدفوع والباقي · القسط الجاي والمتأخر (في الصفحة وفي تاب Perfex)', function () use ($m, $db) {
+    $m->fixed_time = strtotime('2026-11-02 10:00:00');
+    $db->insert('tblclients', ['company' => 'د/بطاقة']); $c = $db->insert_id();
+    $pkg = $m->create_package($c, 'Growth', 6000, '2026-11-01', 30, ['reel' => 6]);
+    $m->record_payment($pkg, 3000, '2026-11-01', null, 'مقدم'); // 50% ← الباقة بتتفعل
+    $m->add_installment($pkg, '2026-10-20', 1500, 'قسط 1');
+    $m->add_installment($pkg, '2026-12-01', 1500, 'قسط 2');
+    $s1 = $m->book_session($c, $m->studios()[0]['id'], '2026-11-05 12:00', 'reel', 2);
+    $s2 = $m->book_session($c, $m->studios()[0]['id'], '2026-11-08 12:00', 'reel', 1);
+    $s3 = $m->book_session($c, $m->studios()[0]['id'], '2026-11-20 12:00', 'reel', 1);
+    $m->fixed_time = strtotime('2026-11-09 10:00:00');
+    $m->complete_session($s1, 2);
+    $m->mark_no_show($s2);
+    $r = $m->client_report($c);
+    ok($r['visits']['done'] === 1 && $r['visits']['no_show'] === 1 && $r['visits']['booked'] === 1 && $r['visits']['shot'] == 2 && substr((string) $r['visits']['last_done'], 0, 10) === '2026-11-05', json_encode($r['visits']));
+    $mo = $r['money'];
+    ok($mo['packages'] === 1 && $mo['price'] == 6000 && $mo['paid'] == 3000 && $mo['left'] == 3000, json_encode($mo));
+    ok($mo['unpaid_count'] === 2 && $mo['overdue'] === 1 && $mo['overdue_amount'] == 1500 && $mo['next']['due_date'] === '2026-10-20' && $mo['next']['state'] === 'overdue' && $mo['next']['amount'] == 1500, json_encode($mo['next']));
+    // الملخص بيرجع البطاقة · والصفحة بتعرضها بالتابات
+    $sum = $m->client_summary($c);
+    ok(isset($sum['report']['visits']) && $sum['report']['money']['left'] == 3000);
+    $one = function ($f) use ($sum) { $o = []; foreach ($sum['packages'] as $p) { $o[$p['id']] = $f($p); } return $o; };
+    $h = render('client', $sum + ['studios' => $m->studios(), 'staff' => [], 'sessions' => $m->client_sessions($c), 'scripts' => [], 'posts' => [], 'outbox' => [], 'invoices' => [],
+        'balances' => $one(function ($p) use ($m) { return $m->balance($p['id']); }), 'pkg_invoices' => $one(function ($p) use ($m) { return $m->package_invoices($p['id']); }),
+        'pkg_events' => $one(function ($p) use ($m) { return $m->package_events($p['id']); }), 'pkg_paid' => $one(function ($p) use ($m) { return $m->package_paid_amount($p); }),
+        'pkg_busy' => $one(function ($p) use ($m) { return $m->package_has_activity($p['id']); }), 'pkg_payments' => $one(function ($p) use ($m) { return $m->package_payments($p['id']); }),
+        'pkg_installments' => $one(function ($p) use ($m) { return $m->package_installments($p['id']); }), 'pkg_services' => [], 'free_invoices' => [], 'pay_modes' => $m->payment_modes(), 'data_counts' => $m->client_data_counts($c), 'slots' => [], 'runways' => []]);
+    file_put_contents(sys_get_temp_dir() . '/dse_client_card.html', $h);
+    ok(strpos($h, 'مرة جه يصوّر') !== false && strpos($h, 'مجاش 1') !== false && strpos($h, 'محجوز 1') !== false, 'الزيارات في البطاقة');
+    ok(strpos($h, 'باقي عليه') !== false && strpos($h, 'مدفوع 3,000') !== false && strpos($h, '3,000') !== false, 'الفلوس في البطاقة');
+    ok(strpos($h, 'القسط الجاي') !== false && strpos($h, 'فاضل 2 قسط') !== false && strpos($h, '1 متأخر') !== false, 'الأقساط في البطاقة');
+    ok(strpos($h, 'id="tab-pkg"') !== false && strpos($h, 'id="tab-sessions"') !== false && strpos($h, 'id="book"') !== false && strpos($h, 'id="packages"') !== false && strpos($h, 'id="publish-slots"') !== false, 'التابات والروابط القديمة شغالة');
+    ok(strpos($h, '⚙️ إدارة الباقة') !== false && strpos($h, 'سجّل الدفعة') !== false && strpos($h, '📜 سجل الباقة') !== false && strpos($h, 'مقدم') !== false, 'الفورمات اتلمّت تحت إدارة الباقة والسجل');
+    ok(strpos($h, 'name="amount" min="1" max="3000" step="0.01" value="1500"') !== false, 'المبلغ الافتراضي في سجّل دفعة = القسط الجاي');
+    ok(strpos($h, ': · ') === false);
+    $m->fixed_time = strtotime('2026-11-02 10:00:00');
+});
+
 test('بلاجين الـ KPI لوحدها (من غير الاستوديو): التاسكات شغالة والمؤشرات التانية من غير داتا', function () {
     $d = new FakeDb();
     foreach (dse_kpi_schema() as $t => $def) { foreach (dse_kpi_create_sql($t, $def, 'tbl', 'sqlite') as $sql) { $d->pdo->exec(str_replace('`', '"', $sql)); } }
