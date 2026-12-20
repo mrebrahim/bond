@@ -2040,6 +2040,46 @@ test('بطاقة العميل: جه كام مرة · مجاش · محجوز · �
     $m->fixed_time = strtotime('2026-11-02 10:00:00');
 });
 
+test('تصحيح حر (أدمن): إجمالي أقل من المستخدم · "اتستخدم" بيتظبط بالفرق · تواريخ وسعر وحالة من غير فحص · السبب إجباري · بيتسجل في السجل', function () use ($m, $db) {
+    $m->fixed_time = strtotime('2026-11-02 10:00:00');
+    $db->insert('tblclients', ['company' => 'د/تصحيح']); $c = $db->insert_id();
+    $pkg = $m->create_package($c, 'Growth', 8000, '2026-11-01', 30, ['reel' => 8]);
+    $m->record_payment($pkg, 4000, '2026-11-01');
+    $s1 = $m->book_session($c, $m->studios()[0]['id'], '2026-11-03 12:00', 'reel', 4);
+    $m->fixed_time = strtotime('2026-11-04 10:00:00');
+    $m->complete_session($s1, 4); // اتستخدم 4 (السيستم سجّلها مرتين مثلًا)
+    $s2 = $m->book_session($c, $m->studios()[0]['id'], '2026-11-10 12:00', 'reel', 2); // محجوز 2
+    // الترقية العادية بترفض أقل من المستخدم + المحجوز
+    throws(function () use ($m, $pkg) { $m->upgrade_package($pkg, ['reel' => 5], 8000); }, 'مينفعش أقل من');
+    // التصحيح الحر: من غير سبب مرفوض
+    throws(function () use ($m, $pkg) { $m->fix_package($pkg, ['items' => ['reel' => 5]]); }, 'سبب التصحيح');
+    // ينزّل الإجمالي لـ 5 ويخلي المستخدم 2 ويعدّل السعر والتواريخ والحالة
+    $st = $m->fix_package($pkg, ['items' => ['reel' => 5], 'used' => ['reel' => 2], 'price' => 6000, 'start_date' => '2026-10-25', 'end_date' => '2026-12-10', 'status' => 'active', 'grace_days' => 7, 'note' => 'السيستم سجّل الجلسة مرتين']);
+    ok($st === 'active');
+    $b = $m->balance($pkg)['reel'];
+    ok($b['total'] == 5 && $b['used'] == 2 && $b['reserved'] == 2 && $b['remaining'] == 1, json_encode($b));
+    $p = $m->package($pkg);
+    ok($p['price'] == 6000 && $p['start_date'] === '2026-10-25' && $p['end_date'] === '2026-12-10' && $p['status'] === 'active' && (int) $p['grace_days'] === 7, json_encode($p));
+    $adj = q("SELECT * FROM tbldse_usage WHERE package_id = ? AND reason = 'adjust'", [$pkg]);
+    ok(count($adj) === 1 && (float) $adj[0]['qty'] == -2 && strpos($adj[0]['note'], 'تصحيح: السيستم') === 0, json_encode($adj));
+    $ev = q("SELECT * FROM tbldse_package_events WHERE package_id = ? AND event = 'fix'", [$pkg]);
+    ok(count($ev) === 1 && strpos($ev[0]['note'], 'اتستخدم 4←2') !== false && strpos($ev[0]['note'], 'الحالة') === false && (float) $ev[0]['new_price'] == 6000, json_encode($ev));
+    // الجلسات زي ما هي — مفيش حاجة اتمسحت
+    ok(count(q("SELECT id FROM tbldse_sessions WHERE package_id = ? AND status <> 'cancelled'", [$pkg])) === 2);
+    // يرجّع المستخدم لفوق تاني (الفرق موجب) ويقفل الباقة بإيده
+    $m->fix_package($pkg, ['used' => ['reel' => 3], 'status' => 'expired', 'note' => 'رجّعت واحدة']);
+    ok($m->balance($pkg)['reel']['used'] == 3 && $m->package($pkg)['status'] === 'expired');
+    // الصفحة فيها الفورم للأدمن ومسجّلة التصحيح
+    $sum = $m->client_summary($c);
+    $one = function ($f) use ($sum) { $o = []; foreach ($sum['packages'] as $p) { $o[$p['id']] = $f($p); } return $o; };
+    $h = render('client', $sum + ['studios' => $m->studios(), 'staff' => [], 'sessions' => [], 'scripts' => [], 'posts' => [], 'outbox' => [], 'invoices' => [],
+        'balances' => $one(function ($p) use ($m) { return $m->balance($p['id']); }), 'pkg_invoices' => $one(function ($p) use ($m) { return $m->package_invoices($p['id']); }),
+        'pkg_events' => $one(function ($p) use ($m) { return $m->package_events($p['id']); }), 'pkg_paid' => $one(function ($p) use ($m) { return $m->package_paid_amount($p); }),
+        'pkg_busy' => $one(function ($p) use ($m) { return $m->package_has_activity($p['id']); }), 'free_invoices' => [], 'pay_modes' => $m->payment_modes()]);
+    ok(strpos($h, 'تصحيح حر (أدمن)') !== false && strpos($h, 'name="used[reel]"') !== false && strpos($h, 'name="items[reel]"') !== false && strpos($h, '🛠 تصحيح') !== false && strpos($h, 'اتستخدم 4←2') !== false, 'فورم التصحيح الحر وسجله');
+    $m->fixed_time = strtotime('2026-11-02 10:00:00');
+});
+
 test('بلاجين الـ KPI لوحدها (من غير الاستوديو): التاسكات شغالة والمؤشرات التانية من غير داتا', function () {
     $d = new FakeDb();
     foreach (dse_kpi_schema() as $t => $def) { foreach (dse_kpi_create_sql($t, $def, 'tbl', 'sqlite') as $sql) { $d->pdo->exec(str_replace('`', '"', $sql)); } }

@@ -314,7 +314,7 @@ $closed_pkgs = array_values(array_filter($packages, function ($p) { return !in_a
                         foreach ($ni as $t => $q) { if (($oi[$t] ?? 0) != $q) { $ch[] = dse_type_name($t) . ' ' . dse_num($oi[$t] ?? 0) . '←' . dse_num($q); } }
                         if ($e['old_price'] != $e['new_price']) { $ch[] = 'السعر ' . dse_money($e['old_price']) . ' ← ' . dse_money($e['new_price']); }
                         if ($e['old_end_date'] != $e['new_end_date']) { $ch[] = ($e['event'] === 'grace' ? 'من ' . dse_day($e['old_end_date']) . ' ' : '') . 'لحد ' . dse_day($e['new_end_date']); } ?>
-                      <div><?= in_array($e['event'], ['renew', 'grace', 'service'], true) ? '' : '⬆️ '; ?><?= ['upgrade' => 'ترقية', 'downgrade' => 'تخفيض', 'edit' => 'تعديل', 'renew' => '🔄 تجديد', 'grace' => '⏳ مدّ السماح', 'service' => '➕ خدمة'][$e['event']] ?? $e['event']; ?> <?= dse_day($e['created_at']); ?>:
+                      <div><?= in_array($e['event'], ['renew', 'grace', 'service', 'fix'], true) ? '' : '⬆️ '; ?><?= ['upgrade' => 'ترقية', 'downgrade' => 'تخفيض', 'edit' => 'تعديل', 'renew' => '🔄 تجديد', 'grace' => '⏳ مدّ السماح', 'service' => '➕ خدمة', 'fix' => '🛠 تصحيح'][$e['event']] ?? $e['event']; ?> <?= dse_day($e['created_at']); ?>:
                         <?= implode(' · ', $ch); ?><?= $e['note'] ? ' — ' . html_escape($e['note']) : ''; ?></div>
                     <?php } ?>
                   </div>
@@ -419,6 +419,41 @@ $closed_pkgs = array_values(array_filter($packages, function ($p) { return !in_a
                       </div>
                       <p class="small text-muted">عدد الريلز والتصميمات والسعر بيتعدّلوا من "ترقية / تعديل الباقة".</p>
                       <button class="btn btn-primary btn-sm">احفظ</button>
+                    <?= form_close(); ?>
+                  </details>
+                <?php } ?>
+
+                <?php if (is_admin()) { ?>
+                  <details class="dse-box dse-box-fix">
+                    <summary>🛠 تصحيح حر (أدمن) — عدّل أي حاجة من غير قيود لو السيستم هنج أو اتسجل غلط</summary>
+                    <?= form_open(admin_url('dse_studio/fix_package/' . $p['id']), ['onsubmit' => "return confirm('التصحيح الحر بيتنفذ زي ما هو من غير أي فحص — متأكد؟')"]); ?>
+                      <p class="small text-muted">سيب أي خانة زي ما هي لو مش عايز تغيّرها. الإجمالي ينفع يبقى أقل من المستخدم، و"اتستخدم" بيتظبط بسطر تعديل بالفرق (مش بيمسح جلسات ولا بوستات). كل تصحيح بيتسجل في سجل الباقة باسمك.</p>
+                      <div class="row">
+                        <div class="col-xs-12 col-sm-3 form-group"><label>الاسم</label><input name="name" value="<?= html_escape($p['name']); ?>" class="form-control input-sm"></div>
+                        <div class="col-xs-6 col-sm-2 form-group"><label>تبدأ</label><input type="date" name="start_date" value="<?= $p['start_date']; ?>" class="form-control input-sm"></div>
+                        <div class="col-xs-6 col-sm-2 form-group"><label>تخلص</label><input type="date" name="end_date" value="<?= $p['end_date']; ?>" class="form-control input-sm"></div>
+                        <div class="col-xs-6 col-sm-2 form-group"><label>السعر (ج.م)</label><input type="number" name="price" min="0" step="0.01" value="<?= (float) $p['price']; ?>" class="form-control input-sm"></div>
+                        <div class="col-xs-6 col-sm-2 form-group"><label>الحالة</label>
+                          <select name="status" class="form-control input-sm"><?php foreach (dse_package_statuses() as $k => $l) { ?><option value="<?= $k; ?>" <?= $p['status'] === $k ? 'selected' : ''; ?>><?= $l; ?></option><?php } ?></select></div>
+                        <div class="col-xs-6 col-sm-1 form-group"><label>سماح (يوم)</label><input type="number" name="grace_days" min="0" value="<?= isset($p['grace_days']) && $p['grace_days'] !== null && $p['grace_days'] !== '' ? (int) $p['grace_days'] : ''; ?>" placeholder="عام" class="form-control input-sm"></div>
+                      </div>
+                      <div class="row">
+                        <?php foreach (dse_types() as $t => $info) { $cur = $bal[$t] ?? null; ?>
+                          <div class="col-xs-6 col-sm-3 form-group">
+                            <label><?= $info['name']; ?></label>
+                            <div class="input-group input-group-sm">
+                              <span class="input-group-addon">الكل</span><input type="number" name="items[<?= $t; ?>]" min="0" step="0.5" value="<?= $cur ? dse_num($cur['total']) : 0; ?>" class="form-control">
+                              <span class="input-group-addon">اتستخدم</span><input type="number" name="used[<?= $t; ?>]" min="0" step="0.5" value="<?= $cur ? dse_num($cur['used']) : 0; ?>" class="form-control">
+                            </div>
+                            <?php if ($cur && $cur['reserved'] > 0) { ?><small class="text-muted">محجوز <?= dse_num($cur['reserved']); ?> (من الجلسات المحجوزة — بيتعدل من الجلسة نفسها)</small><?php } ?>
+                          </div>
+                        <?php } ?>
+                      </div>
+                      <div class="row">
+                        <div class="col-xs-12 col-sm-6 form-group"><label>ملاحظات الباقة</label><input name="notes" value="<?= html_escape((string) $p['notes']); ?>" class="form-control input-sm"></div>
+                        <div class="col-xs-12 col-sm-6 form-group"><label>سبب التصحيح (إجباري)</label><input name="note" class="form-control input-sm" placeholder="السيستم سجّل الجلسة مرتين / الباقة اتعملت بتواريخ غلط…" required></div>
+                      </div>
+                      <button class="btn btn-danger btn-sm">🛠 نفّذ التصحيح</button>
                     <?= form_close(); ?>
                   </details>
                 <?php } ?>
@@ -817,6 +852,9 @@ $closed_pkgs = array_values(array_filter($packages, function ($p) { return !in_a
 .dse details.dse-box-pay{border-color:#86efac;background:#f0fdf4}
 .dse details.dse-box-pay>summary{color:#15803d}
 .dse details.dse-box-manage>summary{color:#64748b}
+.dse details.dse-box-fix{border-color:#fca5a5}
+.dse details.dse-box-fix>summary{color:#b91c1c}
+.dse .input-group-addon{padding:3px 6px;font-size:11px}
 .dse .dse-actions{margin-top:6px}
 .dse .dse-actions form,.dse .inline-block{display:inline-block;margin:2px}
 </style>

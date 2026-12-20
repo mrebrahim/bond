@@ -661,11 +661,108 @@ class Dse_studio_model extends App_Model
         return $this->sync_package_status($p['id']);
     }
 
+    /**
+     * تصحيح حر (أدمن): يعدّل أي حاجة في الباقة من غير قيود — الاسم والتواريخ والسعر والحالة وإجمالي كل خدمة
+     * (حتى لو أقل من المستخدم) و"اتستخدم" نفسه (بيتظبط بسطر تعديل يدوي بالفرق). للغلطات ولما السيستم يهنج.
+     * $data: name, start_date, end_date, price, status, grace_days, items[type]=total, used[type]=used, note (إجباري)
+     */
+    public function fix_package($package_id, array $data)
+    {
+        $p    = $this->package($package_id);
+        $note = trim((string) ($data['note'] ?? ''));
+        if ($note === '') {
+            throw new Exception('اكتب سبب التصحيح — علشان نعرف بعدين إيه اللي اتغير وليه');
+        }
+        $upd = [];
+        if (isset($data['name']) && trim((string) $data['name']) !== '') {
+            $upd['name'] = trim((string) $data['name']);
+        }
+        foreach (['start_date', 'end_date'] as $k) {
+            if (!empty($data[$k])) {
+                if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $data[$k])) {
+                    throw new Exception('التاريخ غلط');
+                }
+                $upd[$k] = $data[$k];
+            }
+        }
+        $sd = $upd['start_date'] ?? $p['start_date'];
+        $ed = $upd['end_date'] ?? $p['end_date'];
+        if ($ed < $sd) {
+            throw new Exception('تاريخ النهاية لازم يبقى بعد البداية');
+        }
+        if (isset($data['price']) && $data['price'] !== '') {
+            if ((float) $data['price'] < 0) {
+                throw new Exception('السعر غلط');
+            }
+            $upd['price'] = round((float) $data['price'], 2);
+        }
+        if (!empty($data['status'])) {
+            if (!isset(dse_package_statuses()[$data['status']])) {
+                throw new Exception('الحالة غلط');
+            }
+            $upd['status'] = $data['status'];
+            if ($data['status'] === 'active' && empty($p['activated_at'])) {
+                $upd['activated_at'] = $this->now();
+            }
+        }
+        if (array_key_exists('grace_days', $data)) {
+            $upd['grace_days'] = $data['grace_days'] === '' || $data['grace_days'] === null ? null : max(0, (int) $data['grace_days']);
+        }
+        $upd['notes'] = isset($data['notes']) ? (string) $data['notes'] : $p['notes'];
+
+        $bal   = $this->balance($p['id']);
+        $items = array_intersect_key(array_map('floatval', (array) ($data['items'] ?? [])), dse_types());
+        $used  = array_intersect_key(array_map('floatval', (array) ($data['used'] ?? [])), dse_types());
+        $old_items = array_map(function ($b) { return $b['total']; }, $bal);
+        $new_items = $old_items;
+        $changes   = [];
+        foreach ($items as $type => $q) {
+            $q = max(0, $q);
+            if (isset($bal[$type])) {
+                if ($q != $bal[$type]['total']) {
+                    $this->db->update($this->tbl('dse_package_items'), ['qty' => $q], ['package_id' => $p['id'], 'type' => $type]);
+                    $new_items[$type] = $q;
+                }
+            } elseif ($q > 0) {
+                $this->db->insert($this->tbl('dse_package_items'), ['package_id' => $p['id'], 'type' => $type, 'qty' => $q]);
+                $new_items[$type] = $q;
+            }
+        }
+        foreach ($used as $type => $u) {
+            $u   = max(0, $u);
+            $cur = $bal[$type]['used'] ?? (float) ($this->row('SELECT COALESCE(SUM(qty),0) q FROM ' . $this->tbl('dse_usage') . ' WHERE package_id = ? AND type = ?', [$p['id'], $type])['q'] ?? 0);
+            if (abs($u - $cur) > 0.001) {
+                $this->db->insert($this->tbl('dse_usage'), ['package_id' => $p['id'], 'type' => $type, 'qty' => round($u - $cur, 2), 'reason' => 'adjust',
+                    'note' => mb_substr('تصحيح: ' . $note, 0, 255), 'staff_id' => $this->staff_id(), 'created_at' => $this->now()]);
+                $changes[] = dse_type_name($type) . ' اتستخدم ' . dse_num($cur) . '←' . dse_num($u);
+            }
+        }
+        if (!array_filter($new_items)) {
+            throw new Exception('الباقة لازم يبقى فيها خدمة واحدة على الأقل');
+        }
+        foreach (['name' => 'الاسم', 'start_date' => 'البداية', 'status' => 'الحالة', 'grace_days' => 'السماح'] as $k => $l) {
+            if (array_key_exists($k, $upd) && (string) $upd[$k] !== (string) $p[$k]) {
+                $changes[] = $l . ': ' . ($k === 'status' ? dse_package_statuses()[$p[$k]] . ' ← ' . dse_package_statuses()[$upd[$k]] : (string) $p[$k] . ' ← ' . (string) $upd[$k]);
+            }
+        }
+        $this->db->update($this->tbl('dse_packages'), $upd, ['id' => $p['id']]);
+        $this->db->insert($this->tbl('dse_package_events'), [
+            'package_id' => $p['id'], 'event' => 'fix',
+            'old_price' => (float) $p['price'], 'new_price' => (float) ($upd['price'] ?? $p['price']),
+            'old_items' => json_encode($old_items), 'new_items' => json_encode($new_items),
+            'old_end_date' => $p['end_date'], 'new_end_date' => $ed,
+            'note' => $note . ($changes ? ' — ' . implode(' · ', $changes) : ''),
+            'staff_id' => $this->staff_id(), 'created_at' => $this->now(),
+        ]);
+        // لو الأدمن حدد الحالة بإيده مبنلمسهاش؛ غير كده بنسيب السيستم يظبطها
+        return !empty($data['status']) ? $data['status'] : $this->sync_package_status($p['id']);
+    }
+
     /** الباقة اتسجل عليها حاجة؟ (جلسات / خصم / نشر) — لو آه مينفعش تتمسح، تتلغي بس */
     public function package_has_activity($package_id)
     {
         // الخصم الوهمي بتاع "باقة قديمة" مش شغل حقيقي ← ميمنعش المسح
-        foreach (['dse_usage' => " AND NOT (reason = 'manual' AND note = 'باقة قديمة قبل السيستم')", 'dse_posts' => '', 'dse_sessions' => " AND status <> 'cancelled'"] as $t => $extra) {
+        foreach (['dse_usage' => " AND reason <> 'adjust' AND NOT (reason = 'manual' AND note = 'باقة قديمة قبل السيستم')", 'dse_posts' => '', 'dse_sessions' => " AND status <> 'cancelled'"] as $t => $extra) {
             if ($this->row('SELECT id FROM ' . $this->tbl($t) . ' WHERE package_id = ?' . $extra . ' LIMIT 1', [(int) $package_id])) {
                 return true;
             }

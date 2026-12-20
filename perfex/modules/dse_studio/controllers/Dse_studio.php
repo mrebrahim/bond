@@ -478,6 +478,25 @@ class Dse_studio extends AdminController
         }, admin_url('dse_studio/client/' . $p['clientid']));
     }
 
+    /** تصحيح حر (أدمن بس): أي حاجة في الباقة من غير قيود */
+    public function fix_package($package_id)
+    {
+        $m = $this->dse_studio_model;
+        $p = $m->package($package_id);
+        if (!is_admin()) {
+            set_alert('danger', 'التصحيح الحر للأدمن بس');
+            redirect(admin_url('dse_studio/client/' . $p['clientid']));
+        }
+        $this->act('edit', function () use ($m, $package_id) {
+            $m->fix_package($package_id, [
+                'name' => $this->post('name'), 'start_date' => $this->post('start_date'), 'end_date' => $this->post('end_date'),
+                'price' => $this->post('price', ''), 'status' => $this->post('status'), 'grace_days' => $this->post('grace_days', ''),
+                'notes' => $this->post('notes'), 'items' => (array) $this->input->post('items'), 'used' => (array) $this->input->post('used'), 'note' => $this->post('note'),
+            ]);
+            return 'الباقة اتصلّحت 🛠';
+        }, admin_url('dse_studio/client/' . $p['clientid']));
+    }
+
     public function delete_package($package_id)
     {
         $m = $this->dse_studio_model;
