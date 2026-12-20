@@ -235,6 +235,48 @@ class Dse_studio_model extends App_Model
         );
     }
 
+    /**
+     * الباقة اللي الحجز/النشر يتخصم منها: أول باقة شغالة (الأقدم) فيها رصيد مكفي من النوع ده وبتغطي اليوم ده.
+     * لو مفيش: Exception بتقول كل باقة فاضل فيها كام — بدل "الرصيد مش مكفي" من باقة واحدة والعميل عنده باقة تانية.
+     */
+    public function package_for($clientid, $type, $qty, $date = null)
+    {
+        $this->sync_client_packages($clientid);
+        $date = $date ?: $this->today();
+        $cands = $this->rows('SELECT * FROM ' . $this->tbl('dse_packages') . " WHERE clientid = ? AND status = 'active' AND start_date <= ? ORDER BY end_date, id", [(int) $clientid, max($date, $this->today())]);
+        if (!$cands) {
+            throw new Exception('العميل مفيش عنده باقة شغالة — الباقة بتتفعل بعد ما الفاتورة تتدفع');
+        }
+        $why = [];
+        $one = count($cands) === 1; // باقة واحدة ← نفس الرسايل القديمة الواضحة
+        foreach ($cands as $pk) {
+            $eend = $this->effective_end($pk);
+            $bal  = $this->balance($pk['id']);
+            if ($date > $eend) {
+                if ($one) {
+                    throw new Exception('الباقة بتخلص ' . dse_day($eend) . ($eend > $pk['end_date'] ? ' (بفترة السماح)' : '') . ' — الميعاد بعدها');
+                }
+                $why[] = $pk['name'] . ': بتخلص ' . dse_day($eend) . ($eend > $pk['end_date'] ? ' (بالسماح)' : '') . ' والميعاد بعدها';
+                continue;
+            }
+            if (!isset($bal[$type])) {
+                if ($one) {
+                    throw new Exception('الباقة مفيهاش ' . dse_type_name($type));
+                }
+                $why[] = $pk['name'] . ': مفيهاش ' . dse_type_name($type);
+                continue;
+            }
+            if ((float) $qty <= $bal[$type]['remaining']) {
+                return $pk;
+            }
+            if ($one) {
+                throw new Exception('الرصيد مش مكفي: فاضل ' . dse_num($bal[$type]['remaining']) . ' ' . dse_unit($type) . ' (بعد الحجوزات التانية)');
+            }
+            $why[] = $pk['name'] . ' (' . dse_day($pk['start_date']) . '→' . dse_day($pk['end_date']) . '): فاضل ' . dse_num($bal[$type]['remaining']) . ' ' . dse_unit($type) . ($bal[$type]['reserved'] > 0 ? ' ومحجوز ' . dse_num($bal[$type]['reserved']) : '');
+        }
+        throw new Exception('مفيش باقة فيها ' . dse_num($qty) . ' ' . dse_unit($type) . ' — ' . implode(' · ', $why));
+    }
+
     /** أيام السماح بعد نهاية الباقة لو فيها رصيد (ريلز / تصميمات لسه ماتعملتش) */
     /** أيام السماح: الخاصة بالباقة لو اتمدّت، وإلا الإعداد العام */
     public function grace_days(array $p = null)
@@ -984,7 +1026,11 @@ class Dse_studio_model extends App_Model
     /** معاينة قبل الحجز: المدة واللبسات والرصيد */
     public function preview_booking($clientid, $type, $qty)
     {
-        $pkg = $this->active_package($clientid);
+        try {
+            $pkg = $this->package_for($clientid, $type, $qty);
+        } catch (Exception $e) {
+            $pkg = $this->active_package($clientid);
+        }
         $bal = $pkg ? $this->balance($pkg['id']) : [];
         return [
             'package'   => $pkg,
@@ -1037,20 +1083,8 @@ class Dse_studio_model extends App_Model
             throw new Exception('اختار الاستوديو');
         }
         $this->client($clientid);
-        $pkg = $this->active_package($clientid);
-        if (!$pkg) {
-            throw new Exception('العميل مفيش عنده باقة شغالة — الباقة بتتفعل بعد ما الفاتورة تتدفع');
-        }
-        if (date('Y-m-d', $ts) > $this->effective_end($pkg)) {
-            throw new Exception('الباقة بتخلص ' . dse_day($this->effective_end($pkg)) . ($this->effective_end($pkg) > $pkg['end_date'] ? ' (بفترة السماح)' : '') . ' — الميعاد بعدها');
-        }
-        $bal = $this->balance($pkg['id']);
-        if (!isset($bal[$type])) {
-            throw new Exception('الباقة مفيهاش ' . dse_type_name($type));
-        }
-        if ($qty > $bal[$type]['remaining']) {
-            throw new Exception('الرصيد مش مكفي: فاضل ' . dse_num($bal[$type]['remaining']) . ' ' . dse_unit($type) . ' (بعد الحجوزات التانية)');
-        }
+        // أي باقة شغالة فيها رصيد مكفي من النوع ده في اليوم ده (مش الباقة اللي بتخلص الأول بس)
+        $pkg = $this->package_for($clientid, $type, $qty, date('Y-m-d', $ts));
         $start = date('Y-m-d H:i:s', $ts);
         $end   = date('Y-m-d H:i:s', $ts + 60 * $this->session_minutes($type, $qty));
         $this->assert_free($studio_id, $photographer_id, $start, $end);
@@ -1495,12 +1529,10 @@ class Dse_studio_model extends App_Model
         }
         $pkg = $this->active_package($clientid);
         if ($type === 'design') {
-            if (!$pkg) {
-                throw new Exception('العميل مفيش عنده باقة شغالة');
-            }
-            $bal = $this->balance($pkg['id']);
-            if (!isset($bal['design']) || $bal['design']['remaining'] < 1) {
-                throw new Exception('رصيد التصميمات خلص');
+            try {
+                $pkg = $this->package_for($clientid, 'design', 1); // أي باقة شغالة فيها تصميم فاضل
+            } catch (Exception $e) {
+                throw new Exception('رصيد التصميمات خلص — ' . $e->getMessage());
             }
         }
         $token = bin2hex(random_bytes(10));

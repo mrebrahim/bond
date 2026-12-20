@@ -2080,6 +2080,29 @@ test('تصحيح حر (أدمن): إجمالي أقل من المستخدم · "
     $m->fixed_time = strtotime('2026-11-02 10:00:00');
 });
 
+test('باقتين شغالين: الحجز بيتخصم من اللي فيها رصيد (القديمة فيها 0 ساعة والجديدة فيها 4) · ولو مفيش الرسالة بتقول كل باقة فاضل فيها كام', function () use ($m, $db) {
+    $m->fixed_time = strtotime('2026-12-20 10:00:00');
+    $db->insert('tblclients', ['company' => 'هناء']); $c = $db->insert_id();
+    $old = $m->create_package($c, 'Customize', 30000, '2026-11-17', 30, ['podcast' => 1]);   // لحد 16/12 → في السماح، فيها حلقة بس
+    $m->record_payment($old, 30000, '2026-11-17');
+    $new = $m->create_package($c, 'Customize', 10000, '2026-12-20', 8, ['trainer_hours' => 4]);
+    $m->record_payment($new, 5000, '2026-12-20');
+    ok((int) $m->active_package($c)['id'] === $old, 'القديمة هي اللي بتخلص الأول');
+    // قبل كده: "الرصيد مش مكفي: فاضل 0 ساعة" — دلوقتي بيحجز على الجديدة
+    $sid = $m->book_session($c, $m->studios()[0]['id'], '2026-12-22 12:00', 'trainer_hours', 2);
+    ok((int) q('SELECT package_id FROM tbldse_sessions WHERE id = ?', [$sid])[0]['package_id'] === $new, 'اتحجزت على الباقة الجديدة');
+    ok($m->balance($new)['trainer_hours']['reserved'] == 2);
+    // الحلقة لسه بتتحجز من القديمة (في السماح)
+    $pid = $m->book_session($c, $m->studios()[0]['id'], '2026-12-23 12:00', 'podcast', 1);
+    ok((int) q('SELECT package_id FROM tbldse_sessions WHERE id = ?', [$pid])[0]['package_id'] === $old, 'الحلقة من القديمة');
+    // أكتر من الموجود في الاتنين ← رسالة بتشرح كل باقة
+    throws(function () use ($m, $c) { $m->book_session($c, $m->studios()[0]['id'], '2026-12-24 12:00', 'trainer_hours', 3); }, 'فاضل 2 ساعة ومحجوز 2');
+    try { $m->book_session($c, $m->studios()[0]['id'], '2026-12-24 12:00', 'trainer_hours', 3); } catch (Exception $e) { ok(strpos($e->getMessage(), 'مفيش باقة فيها 3 ساعة') === 0 && strpos($e->getMessage(), 'مفيهاش') !== false, $e->getMessage()); }
+    // المعاينة بتقول الرصيد من الباقة الصح
+    ok($m->preview_booking($c, 'trainer_hours', 1)['remaining'] == 2);
+    $m->fixed_time = strtotime('2026-11-02 10:00:00');
+});
+
 test('بلاجين الـ KPI لوحدها (من غير الاستوديو): التاسكات شغالة والمؤشرات التانية من غير داتا', function () {
     $d = new FakeDb();
     foreach (dse_kpi_schema() as $t => $def) { foreach (dse_kpi_create_sql($t, $def, 'tbl', 'sqlite') as $sql) { $d->pdo->exec(str_replace('`', '"', $sql)); } }
