@@ -193,10 +193,48 @@ class Dse_kpi_model extends App_Model
     // =================================================================
     public function month_ok($month)
     {
+        if ($this->is_custom($month)) {
+            [$a, $b] = explode('~', $month);
+            if (strtotime($a) === false || date('Y-m-d', strtotime($a)) !== $a || date('Y-m-d', strtotime($b)) !== $b) {
+                throw new Exception('التاريخ غلط');
+            }
+            if ($a > $b) {
+                throw new Exception('تاريخ البداية بعد تاريخ النهاية');
+            }
+            if ($this->days_between($a, $b) > 100) {
+                throw new Exception('الفترة أطول من 100 يوم — اختار شهر');
+            }
+            return $month;
+        }
         if (!preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', (string) $month)) {
             throw new Exception('الشهر غلط');
         }
         return $month;
+    }
+
+    /** فترة مخصوصة (أسبوع / من لـ): "2026-12-14~2026-12-20" بدل الشهر */
+    public function is_custom($p)
+    {
+        return (bool) preg_match('/^\d{4}-\d{2}-\d{2}~\d{4}-\d{2}-\d{2}$/', (string) $p);
+    }
+
+    public static function custom_key($from, $to)
+    {
+        return $from . '~' . $to;
+    }
+
+    /** الأسبوع (بيبدأ الأحد) اللي فيه تاريخ — كفترة مخصوصة */
+    public function week_of($date = null)
+    {
+        $t = strtotime($date ?: $this->today());
+        $a = strtotime('-' . (int) date('w', $t) . ' days', $t);
+        return date('Y-m-d', $a) . '~' . date('Y-m-d', strtotime('+6 days', $a));
+    }
+
+    /** شهر المرتب اللي الفترة بتخلص فيه (لتقييم المدير) */
+    public function month_key($p)
+    {
+        return $this->is_custom($p) ? $this->period_of(substr($p, 11, 10)) : $p;
     }
 
     /** الشهر بيبدأ يوم كام (شهر المرتبات: من 26 لـ 25) */
@@ -212,6 +250,10 @@ class Dse_kpi_model extends App_Model
      */
     public function range($month)
     {
+        if ($this->is_custom($month)) {
+            [$a, $b] = explode('~', $month);
+            return [$a, $b, min($b, $this->today())];
+        }
         $sd = $this->start_day();
         if ($sd === 1) {
             $start = $month . '-01';
@@ -234,6 +276,9 @@ class Dse_kpi_model extends App_Model
     public function period_text($month)
     {
         [$a, $b] = $this->range($month);
+        if ($this->is_custom($month)) {
+            return 'من ' . date('d/m', strtotime($a)) . ' لـ ' . date('d/m/Y', strtotime($b));
+        }
         return date('d/m', strtotime($a)) . ' – ' . date('d/m/Y', strtotime($b));
     }
 
@@ -533,9 +578,10 @@ class Dse_kpi_model extends App_Model
         }
         $ok    = 0;
         $items = [];
+        $cm    = $this->is_custom($month) ? substr($month, 11, 7) : $month; // الخطط بالشهر العادي
         foreach ($clients as $c) {
-            $p = $this->row('SELECT p.created_at, (SELECT COUNT(*) FROM ' . $this->tbl('dse_content_items') . ' i WHERE i.plan_id = p.id) AS n FROM ' . $this->tbl('dse_content_plans') . ' p WHERE p.clientid = ? AND p.month = ?', [$c['clientid'], $month]);
-            if ($p && (int) $p['n'] > 0 && $p['created_at'] < $month . '-01 00:00:00') {
+            $p = $this->row('SELECT p.created_at, (SELECT COUNT(*) FROM ' . $this->tbl('dse_content_items') . ' i WHERE i.plan_id = p.id) AS n FROM ' . $this->tbl('dse_content_plans') . ' p WHERE p.clientid = ? AND p.month = ?', [$c['clientid'], $cm]);
+            if ($p && (int) $p['n'] > 0 && $p['created_at'] < $cm . '-01 00:00:00') {
                 $ok++;
             } else {
                 $items[] = $this->company($c['clientid']) . ($p ? ($p['n'] ? ': الخطة اتعملت ' . dse_kpi_day($p['created_at']) . ' (بعد أول الشهر)' : ': الخطة من غير مواضيع') : ': مفيش خطة');
@@ -746,7 +792,7 @@ class Dse_kpi_model extends App_Model
     // =================================================================
     private function m_manual($sid, $month, $item)
     {
-        $r = $this->row('SELECT m.*, s.firstname FROM ' . $this->tbl('dse_kpi_manual') . ' m LEFT JOIN ' . $this->tbl('staff') . ' s ON s.staffid = m.created_by WHERE m.staff_id = ? AND m.month = ? AND m.item = ?', [(int) $sid, $month, $item]);
+        $r = $this->row('SELECT m.*, s.firstname FROM ' . $this->tbl('dse_kpi_manual') . ' m LEFT JOIN ' . $this->tbl('staff') . ' s ON s.staffid = m.created_by WHERE m.staff_id = ? AND m.month = ? AND m.item = ?', [(int) $sid, $this->month_key($month), $item]);
         if (!$r) {
             return $this->result(null, 'لسه متقيّمش');
         }
@@ -757,6 +803,7 @@ class Dse_kpi_model extends App_Model
     {
         $this->ensure_schema();
         $this->month_ok($month);
+        $month = $this->month_key($month); // من فلتر أسبوع ← بيتسجل على الشهر
         $role = $this->staff_roles()[(int) $sid] ?? null;
         if (!$role) {
             throw new Exception('الموظف ده مالوش دور في الـ KPI — حدده من الإعدادات');
@@ -942,6 +989,15 @@ class Dse_kpi_model extends App_Model
     public function history($sid, $month, $n = 3)
     {
         $out = [];
+        if ($this->is_custom($month)) { // نفس طول الفترة اللي قبلها
+            [$a, $b] = explode('~', $month);
+            $len = $this->days_between($a, $b) + 1;
+            for ($i = $n; $i >= 1; $i--) {
+                $k       = date('Y-m-d', strtotime($a . ' -' . ($len * $i) . ' days')) . '~' . date('Y-m-d', strtotime($b . ' -' . ($len * $i) . ' days'));
+                $out[$this->period_text($k)] = $this->compute($sid, $k)['total'];
+            }
+            return $out;
+        }
         for ($i = $n; $i >= 1; $i--) {
             $m       = date('Y-m', strtotime($month . '-01 -' . $i . ' month'));
             $r       = $this->result_for($sid, $m);
@@ -955,6 +1011,9 @@ class Dse_kpi_model extends App_Model
     {
         $this->ensure_schema();
         $this->month_ok($month);
+        if ($this->is_custom($month)) {
+            throw new Exception('القفل بالشهر بس');
+        }
         if ($month >= $this->period_of()) {
             throw new Exception('الشهر لسه مخلصش');
         }

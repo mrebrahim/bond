@@ -1,6 +1,6 @@
 <?php defined('BASEPATH') or exit('No direct script access allowed'); ?>
 <?php init_head(); ?>
-<?php $prev = date('Y-m', strtotime($month . '-01 -1 month')); $next = date('Y-m', strtotime($month . '-01 +1 month')); $sid = (int) $r['staff_id']; $self = admin_url('dse_kpi/staff/' . $sid); ?>
+<?php $sid = (int) $r['staff_id']; $self = admin_url('dse_kpi/staff/' . $sid); $custom = !empty($nav['custom']); ?>
 <style>
 .dse-kpi .bar{height:10px;background:#eef2f7;border-radius:6px;overflow:hidden}.dse-kpi .bar>div{height:100%}
 .dse-kpi .big{font-size:40px;font-weight:700;line-height:1}
@@ -11,17 +11,17 @@
     <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between">
       <div>
         <h4 class="tw-font-semibold" style="margin:0"><?= html_escape($r['name']); ?> <small><?= html_escape($r['role_label']); ?></small></h4>
-        <div class="text-muted"><?= html_escape($month); ?> (<?= html_escape($period ?? ''); ?>)<?= !empty($r['frozen']) ? ' · 🔒 الشهر اتقفل' : ($month === ($current ?? date('Y-m')) ? ' · لحد النهارده' : ''); ?></div>
+        <div class="text-muted"><?= $custom ? '' : html_escape($month) . ' '; ?>(<?= html_escape($period ?? ''); ?>)<?= !empty($r['frozen']) ? ' · 🔒 الشهر اتقفل' : ($month === ($current ?? date('Y-m')) ? ' · لحد النهارده' : ''); ?></div>
       </div>
       <div style="text-align:center"><div class="big" style="color:<?= dse_kpi_color($r['total']); ?>"><?= $r['total'] === null ? '—' : $r['total'] . '%'; ?></div><span class="label label-<?= $r['tier'][2]; ?>"><?= $r['tier'][1]; ?></span></div>
       <div>
-        <a class="btn btn-default btn-sm" href="<?= $self; ?>?month=<?= $prev; ?>">→ <?= $prev; ?></a>
-        <a class="btn btn-default btn-sm" href="<?= $self; ?>?month=<?= $next; ?>"><?= $next; ?> ←</a>
-        <?php if (dse_kpi_is_manager()) { ?><a class="btn btn-default btn-sm" href="<?= admin_url('dse_kpi?month=' . $month); ?>">كل الموظفين</a><?php } ?>
+        <?php if (dse_kpi_is_manager()) { ?><a class="btn btn-default btn-sm" href="<?= admin_url('dse_kpi?month=' . rawurlencode($month)); ?>">كل الموظفين</a><?php } ?>
       </div>
     </div>
+    <div style="margin-top:10px"><?php $base = $self; include __DIR__ . '/_period.php'; ?></div>
+    <?php if ($custom) { ?><p class="small text-info" style="margin:8px 0 0">📅 فترة مخصوصة (للمتابعة) — البونص بيتحسب على الشهر كله. تقييم المدير من شهر <?= html_escape($nav['mkey']); ?>.</p><?php } ?>
     <?php if ($history) { ?>
-      <div class="small text-muted mtop10">الشهور اللي فاتت: <?php foreach ($history as $m => $t) { ?><span style="margin-inline-end:10px"><?= html_escape($m); ?>: <b style="color:<?= dse_kpi_color($t); ?>"><?= $t === null ? '—' : $t . '%'; ?></b></span><?php } ?></div>
+      <div class="small text-muted mtop10"><?= $custom ? 'الفترات اللي قبلها:' : 'الشهور اللي فاتت:'; ?> <?php foreach ($history as $m => $t) { ?><span style="margin-inline-end:10px"><?= html_escape($m); ?>: <b style="color:<?= dse_kpi_color($t); ?>"><?= $t === null ? '—' : $t . '%'; ?></b></span><?php } ?></div>
     <?php } ?>
   </div></div>
 
@@ -33,7 +33,7 @@
       </div>
       <div class="bar mtop5"><div style="width:<?= (int) ($m['score'] ?? 0); ?>%;background:<?= dse_kpi_color($m['score']); ?>"></div></div>
       <div class="small mtop5"><b><?= html_escape($m['value']); ?></b> <span class="text-muted">· <?= html_escape($m['desc']); ?></span></div>
-      <?php if ($m['score'] === null && !$m['manual']) { ?><div class="small text-muted">مالوش داتا الشهر ده ← مش داخل في الحساب</div><?php } ?>
+      <?php if ($m['score'] === null && !$m['manual']) { ?><div class="small text-muted">مالوش داتا في الفترة دي ← مش داخل في الحساب</div><?php } ?>
       <?php if ($m['items']) { ?>
         <details <?= count($m['items']) <= 5 ? 'open' : ''; ?>><summary class="small" style="cursor:pointer"><?= $m['manual'] ? 'التعليق' : 'ليه اتخصم (' . count($m['items']) . ')'; ?></summary>
           <ul class="small"><?php foreach ($m['items'] as $it) { ?><li><?= html_escape($it); ?></li><?php } ?></ul>

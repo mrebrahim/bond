@@ -15,8 +15,36 @@ class Dse_kpi extends AdminController
 
     private function month()
     {
-        $m = (string) $this->input->get('month');
-        return preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $m) ? $m : $this->k->period_of();
+        $from = (string) $this->input->get('from');
+        $to   = (string) $this->input->get('to');
+        $m    = $from !== '' && $to !== '' ? $from . '~' . $to : (string) $this->input->get('month');
+        try {
+            return $this->k->month_ok($m);
+        } catch (Exception $e) {
+            if ($m !== '') {
+                set_alert('warning', $e->getMessage());
+            }
+            return $this->k->period_of();
+        }
+    }
+
+    /** أزرار الفترة: الأسبوع ده · الأسبوع اللي فات · الشهر ده · من لـ */
+    private function nav($month)
+    {
+        $tw = $this->k->week_of();
+        $lw = $this->k->week_of(date('Y-m-d', strtotime(substr($tw, 0, 10) . ' -1 day')));
+        $custom = $this->k->is_custom($month);
+        [$a, $b] = $this->k->range($month);
+        if ($custom) { // الفترة اللي قبلها واللي بعدها بنفس الطول
+            $len  = (int) round((strtotime($b) - strtotime($a)) / 86400) + 1;
+            $prev = date('Y-m-d', strtotime($a . ' -' . $len . ' days')) . '~' . date('Y-m-d', strtotime($b . ' -' . $len . ' days'));
+            $next = date('Y-m-d', strtotime($a . ' +' . $len . ' days')) . '~' . date('Y-m-d', strtotime($b . ' +' . $len . ' days'));
+        } else {
+            $prev = date('Y-m', strtotime($month . '-01 -1 month'));
+            $next = date('Y-m', strtotime($month . '-01 +1 month'));
+        }
+        return ['custom' => $custom, 'mkey' => $this->k->month_key($month), 'from' => $a, 'to' => $b, 'this_week' => $tw, 'last_week' => $lw, 'prev' => $prev, 'next' => $next,
+            'prev_text' => $custom ? $this->k->period_text($prev) : $prev, 'next_text' => $custom ? $this->k->period_text($next) : $next];
     }
 
     /** لوحة كل الموظفين — للمديرين (إبراهيم · مينا · ميلاد · مارينا) */
@@ -30,7 +58,7 @@ class Dse_kpi extends AdminController
         }
         $month = $this->month();
         $this->load->view('index', ['title' => _l('dse_kpi'), 'month' => $month, 'rows' => $this->k->overview($month), 'roles' => $this->k->staff_roles(),
-            'current' => $this->k->period_of(), 'period' => $this->k->period_text($month)]);
+            'current' => $this->k->period_of(), 'period' => $this->k->period_text($month), 'nav' => $this->nav($month)]);
     }
 
     /** كارت موظف: كل مؤشر ودرجته وليه اتخصم — الموظف يشوف بتاعه بس */
@@ -47,7 +75,7 @@ class Dse_kpi extends AdminController
             redirect(admin_url(is_admin() ? 'dse_kpi/settings' : (dse_kpi_is_manager() ? 'dse_kpi' : 'dashboard')));
         }
         $this->load->view('staff', ['title' => 'KPI — ' . $r['name'], 'month' => $month, 'r' => $r, 'history' => $this->k->history($sid, $month),
-            'current' => $this->k->period_of(), 'period' => $this->k->period_text($month)]);
+            'current' => $this->k->period_of(), 'period' => $this->k->period_text($month), 'nav' => $this->nav($month)]);
     }
 
     /** تقييم المدير / checklist الـ HR (بتعليق إجباري) */

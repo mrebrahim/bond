@@ -1801,6 +1801,34 @@ test('الأدوار والأوزان: الموظف اللي مشي مبيظهر
     $db->query('UPDATE tblstaff SET active = 1 WHERE staffid = 3');
 });
 
+test('فلتر أسبوعي / من لـ: نفس المؤشرات على الأيام دي بس · تقييم المدير من الشهر · مفيش قفل', function () use ($m) {
+    $k = $GLOBALS['kpi_k'];
+    $k->fixed_time = strtotime('2028-03-20 10:00:00');
+    throws(function () use ($k) { $k->month_ok('2028-03-10~2028-03-01'); }, 'البداية بعد');
+    throws(function () use ($k) { $k->month_ok('2028-01-01~2028-06-01'); }, 'أطول من 100');
+    throws(function () use ($k) { $k->month_ok('2028-02-30~2028-03-01'); }, 'التاريخ غلط');
+    ok($k->week_of('2028-03-15') === '2028-03-12~2028-03-18', $k->week_of('2028-03-15'));
+    ok($k->range('2028-03-12~2028-03-25') === ['2028-03-12', '2028-03-25', '2028-03-20']);
+    ok($k->period_text('2028-03-12~2028-03-18') === 'من 12/03 لـ 18/03/2028');
+    // الأسبوع الأول بس: تصوير ميري في ميعاده + مونتاج د/فادي (ميعاده الأصلي 5) اتقفل متأخر
+    $w1 = $k->compute(7, '2028-03-01~2028-03-07');
+    $mo = $k->compute(7, '2028-03');
+    ok($w1['metrics']['deadline']['score'] !== null && $w1['metrics']['deadline']['score'] != $mo['metrics']['deadline']['score'], 'الأسبوع غير الشهر');
+    ok(strpos($w1['metrics']['plan_morning']['value'], 'من 5') !== false, json_encode($w1['metrics']['plan_morning'], JSON_UNESCAPED_UNICODE)); // 5 أيام شغل (1-7 مارس من غير جمعة وسبت)
+    ok($w1['metrics']['manager']['score'] === $mo['metrics']['manager']['score'], 'تقييم المدير من شهر مارس');
+    ok($k->month_key('2028-03-01~2028-03-07') === '2028-03');
+    throws(function () use ($k) { $k->snapshot_month('2028-03-01~2028-03-07'); }, 'بالشهر بس');
+    $hist = $k->history(7, '2028-03-08~2028-03-14');
+    ok(array_keys($hist)[2] === 'من 01/03 لـ 07/03/2028' && count($hist) === 3, json_encode($hist, JSON_UNESCAPED_UNICODE));
+    $nav = ['custom' => true, 'mkey' => '2028-03', 'from' => '2028-03-01', 'to' => '2028-03-07', 'this_week' => '2028-03-19~2028-03-25', 'last_week' => '2028-03-12~2028-03-18',
+        'prev' => '2028-02-23~2028-02-29', 'next' => '2028-03-08~2028-03-14', 'prev_text' => 'من 23/02', 'next_text' => 'من 08/03'];
+    $h = renderk('index', ['month' => '2028-03-01~2028-03-07', 'rows' => $k->overview('2028-03-01~2028-03-07'), 'roles' => $k->staff_roles(), 'current' => '2028-03', 'period' => 'من 01/03 لـ 07/03/2028', 'nav' => $nav]);
+    ok(strpos($h, 'فترة مخصوصة') !== false && strpos($h, 'name="from" value="2028-03-01"') !== false && strpos($h, 'الأسبوع اللي فات') !== false && strpos($h, 'اقفل شهر') === false);
+    ok(strpos($h, 'month=2028-03-01~2028-03-07') !== false, 'لينك الكارت بالفترة');
+    $s = renderk('staff', ['month' => '2028-03-01~2028-03-07', 'r' => $k->compute(7, '2028-03-01~2028-03-07'), 'history' => $hist, 'current' => '2028-03', 'period' => 'من 01/03 لـ 07/03/2028', 'nav' => $nav]);
+    ok(strpos($s, 'الفترات اللي قبلها') !== false && strpos($s, 'تقييم المدير من شهر 2028-03') !== false);
+});
+
 test('صفحات الـ KPI وصفحة التقييم بتترسم', function () use ($m) {
     $k = $GLOBALS['kpi_k'];
     $k->fixed_time = strtotime('2028-03-20 10:00:00');
