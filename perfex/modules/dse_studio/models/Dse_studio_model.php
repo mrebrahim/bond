@@ -239,17 +239,26 @@ class Dse_studio_model extends App_Model
      * الباقة اللي الحجز/النشر يتخصم منها: أول باقة شغالة (الأقدم) فيها رصيد مكفي من النوع ده وبتغطي اليوم ده.
      * لو مفيش: Exception بتقول كل باقة فاضل فيها كام — بدل "الرصيد مش مكفي" من باقة واحدة والعميل عنده باقة تانية.
      */
-    public function package_for($clientid, $type, $qty, $date = null)
+    public function package_for($clientid, $type, $qty, $date = null, $booking = false)
     {
         $this->sync_client_packages($clientid);
         $date = $date ?: $this->today();
         $cands = $this->rows('SELECT * FROM ' . $this->tbl('dse_packages') . " WHERE clientid = ? AND status = 'active' AND start_date <= ? ORDER BY end_date, id", [(int) $clientid, max($date, $this->today())]);
         if (!$cands) {
-            throw new Exception('العميل مفيش عنده باقة شغالة — الباقة بتتفعل بعد ما الفاتورة تتدفع');
+            throw new Exception('العميل مفيش عنده باقة شغالة — الباقة بتتفعل بعد ما الفاتورة تتدفع'
+                . ($this->row('SELECT id FROM ' . $this->tbl('dse_packages') . " WHERE clientid = ? AND status = 'pending' LIMIT 1", [(int) $clientid]) ? '، أو فعّلها "على وعد دفع" من تاب الباقات لو هيدفع كمان كام يوم' : ''));
         }
         $why = [];
         $one = count($cands) === 1; // باقة واحدة ← نفس الرسايل القديمة الواضحة
         foreach ($cands as $pk) {
+            if ($booking && $this->promise_state($pk) === 'broken') { // وعد الدفع فات ← مفيش حجز جديد عليها
+                $msg = 'العميل كان واعد يدفع ' . dse_money(max(0, (float) $pk['promise_target'] - $this->package_paid_amount($pk))) . ' يوم ' . dse_day($pk['promise_date']) . ' ومدفعش — مفيش حجز جديد على "' . $pk['name'] . '" لحد ما يدفع (أو الأدمن يمدّ الوعد)';
+                if ($one) {
+                    throw new Exception($msg);
+                }
+                $why[] = $pk['name'] . ': وعد الدفع فات ميعاده';
+                continue;
+            }
             $eend = $this->effective_end($pk);
             $bal  = $this->balance($pk['id']);
             if ($date > $eend) {
@@ -442,7 +451,7 @@ class Dse_studio_model extends App_Model
     {
         $has = $this->row('SELECT id FROM ' . $this->tbl('dse_package_invoices') . ' WHERE package_id = ? LIMIT 1', [(int) $p['id']]);
         if (!$has) {
-            return $p['status'] === 'pending' ? 0.0 : 1.0;
+            return $p['status'] === 'pending' || !empty($p['promise_date']) ? 0.0 : 1.0; // على وعد دفع = لسه مدفعش
         }
         if ((float) $p['price'] <= 0) {
             return 1.0;
@@ -459,6 +468,18 @@ class Dse_studio_model extends App_Model
             && $this->row('SELECT id FROM ' . $this->tbl('dse_package_invoices') . ' WHERE package_id = ? LIMIT 1', [(int) $p['id']])) {
             $this->db->update($this->tbl('dse_packages'), ['status' => 'active', 'activated_at' => $this->now()], ['id' => $p['id']]);
             $p['status'] = 'active';
+        }
+        if (!empty($p['promise_date']) && $this->promise_state($p) === 'kept') { // دفع اللي وعد بيه ← الوعد يتقفل
+            // قسط الوعد اتغطى بالدفعة؛ لو الباقة لسه عليها باقي غيره، الحسبة كانت هتفضل شايفاه متدفعش ← نشيله (الدفعة نفسها متسجلة)
+            foreach ($p['promise_inst_id'] ? $this->package_installments($p['id']) : [] as $x) {
+                if ((int) $x['id'] === (int) $p['promise_inst_id'] && $x['state'] !== 'paid') {
+                    $this->db->query('DELETE FROM ' . $this->tbl('dse_package_installments') . ' WHERE id = ?', [(int) $x['id']]);
+                }
+            }
+            $this->db->update($this->tbl('dse_packages'), ['promise_date' => null, 'promise_target' => null, 'promise_note' => null, 'promise_inst_id' => null], ['id' => $p['id']]);
+            $this->db->insert($this->tbl('dse_package_events'), ['package_id' => $p['id'], 'event' => 'promise_kept', 'note' => 'دفع اللي كان واعد بيه (' . dse_day($p['promise_date']) . ')',
+                'staff_id' => $this->staff_id(), 'created_at' => $this->now()]);
+            $p['promise_date'] = null;
         }
         if ($p['status'] === 'active' && $p['end_date'] < $this->today() && $this->effective_end($p) < $this->today()) {
             $this->db->update($this->tbl('dse_packages'), ['status' => 'expired'], ['id' => $p['id']]);
@@ -578,6 +599,77 @@ class Dse_studio_model extends App_Model
         }
         $this->db->update($this->tbl('dse_packages'), ['status' => 'active', 'activated_at' => $this->now()], ['id' => $p['id']]);
         return $this->sync_package_status($p['id']);
+    }
+
+    /**
+     * فعّل على وعد دفع: العميل هيدفع يوم كذا، بس نقدر نحجزله ونصوّر من دلوقتي.
+     * بيتعمل قسط بالمبلغ في ميعاد الوعد (تذكير "ميعاد قسط" بيوصل لوحده)، ولو الميعاد عدّى ومدفعش ← مفيش حجز جديد على الباقة لحد ما يدفع.
+     * على باقة شغالة فيها وعد: نفس الحركة = مدّ الوعد (أدمن بس — الكنترولر بيتأكد).
+     */
+    public function activate_on_promise($package_id, $pay_date, $amount, $note = null)
+    {
+        $this->ensure_renewal_columns();
+        $p = $this->package($package_id);
+        $extend = $p['status'] === 'active' && !empty($p['promise_date']);
+        if (!$extend && $p['status'] !== 'pending') {
+            throw new Exception($p['status'] === 'active' ? 'الباقة شغالة خلاص — مش محتاجة وعد' : 'الباقة دي خلصت أو اتلغت');
+        }
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $pay_date) || strtotime($pay_date) === false) {
+            throw new Exception('اختار هيدفع يوم كام');
+        }
+        if ($pay_date < $this->today()) {
+            throw new Exception('ميعاد الدفع لازم يبقى النهارده أو بعد كده');
+        }
+        $max = max(1, (int) $this->opt('dse_promise_max_days', 14));
+        if ($pay_date > date('Y-m-d', strtotime($this->today() . ' +' . $max . ' days'))) {
+            throw new Exception('أقصى وعد ' . $max . ' يوم — لو أبعد من كده قسّط الباقة');
+        }
+        $paid   = $this->package_paid_amount($p);
+        $left   = round((float) $p['price'] - $paid, 2);
+        $amount = $extend && ($amount === null || $amount === '') ? round((float) $p['promise_target'] - $paid, 2) : round((float) $amount, 2);
+        if ($amount <= 0) {
+            throw new Exception('اكتب المبلغ اللي هيدفعه');
+        }
+        if ($amount > $left + 0.5) {
+            throw new Exception('المبلغ أكبر من الباقي على الباقة (' . dse_money(max(0, $left)) . ')');
+        }
+        $note = trim((string) $note);
+        if (!$extend) {
+            foreach ($this->rows('SELECT * FROM ' . $this->tbl('dse_packages') . " WHERE clientid = ? AND status = 'active' AND promise_date IS NOT NULL AND id <> ?", [(int) $p['clientid'], (int) $p['id']]) as $o) {
+                if ($this->promise_state($o) === 'broken') {
+                    throw new Exception('العميل عنده وعد دفع فات ميعاده على "' . $o['name'] . '" (' . dse_day($o['promise_date']) . ') — لازم يدفع الأول');
+                }
+            }
+        }
+        if ($extend && $p['promise_inst_id']) {
+            $this->db->update($this->tbl('dse_package_installments'), ['due_date' => $pay_date, 'amount' => $amount], ['id' => (int) $p['promise_inst_id']]);
+            $inst = (int) $p['promise_inst_id'];
+        } else {
+            $inst = $this->add_installment($p['id'], $pay_date, $amount, 'وعد دفع' . ($note !== '' ? ': ' . $note : ''));
+        }
+        $upd = ['promise_date' => $pay_date, 'promise_target' => round($paid + $amount, 2), 'promise_note' => $note !== '' ? mb_substr($note, 0, 255) : null, 'promise_inst_id' => $inst];
+        if (!$extend) {
+            $upd += ['status' => 'active', 'activated_at' => $this->now()];
+        }
+        $this->db->update($this->tbl('dse_packages'), $upd, ['id' => $p['id']]);
+        $this->db->insert($this->tbl('dse_package_events'), [
+            'package_id' => $p['id'], 'event' => $extend ? 'promise_extend' : 'promise',
+            'note' => ($extend ? 'الوعد اتمدّ من ' . dse_day($p['promise_date']) . ' لـ ' : 'اتفعلت على وعد دفع ') . dse_money($amount) . ' يوم ' . dse_day($pay_date) . ($note !== '' ? ' — ' . $note : ''),
+            'staff_id' => $this->staff_id(), 'created_at' => $this->now(),
+        ]);
+        return $extend ? 'الوعد اتمدّ لـ ' . dse_day($pay_date) : '🤝 الباقة اتفعلت على وعد دفع ' . dse_money($amount) . ' يوم ' . dse_day($pay_date) . ' — تقدر تحجز دلوقتي';
+    }
+
+    /** وعد الدفع: null (مفيش) · waiting (لسه ميعاده) · kept (دفع) · broken (الميعاد عدّى ومدفعش) */
+    public function promise_state(array $p)
+    {
+        if (empty($p['promise_date'])) {
+            return null;
+        }
+        if ($this->package_paid_amount($p) >= (float) $p['promise_target'] - 0.5) {
+            return 'kept';
+        }
+        return $p['promise_date'] < $this->today() ? 'broken' : 'waiting';
     }
 
     /** الغي الباقة — $require_reason من الشاشة: لازم سبب (علشان نعرف ليه العملاء بيمشوا) */
@@ -1027,7 +1119,7 @@ class Dse_studio_model extends App_Model
     public function preview_booking($clientid, $type, $qty)
     {
         try {
-            $pkg = $this->package_for($clientid, $type, $qty);
+            $pkg = $this->package_for($clientid, $type, $qty, null, true);
         } catch (Exception $e) {
             $pkg = $this->active_package($clientid);
         }
@@ -1084,7 +1176,7 @@ class Dse_studio_model extends App_Model
         }
         $this->client($clientid);
         // أي باقة شغالة فيها رصيد مكفي من النوع ده في اليوم ده (مش الباقة اللي بتخلص الأول بس)
-        $pkg = $this->package_for($clientid, $type, $qty, date('Y-m-d', $ts));
+        $pkg = $this->package_for($clientid, $type, $qty, date('Y-m-d', $ts), true);
         $start = date('Y-m-d H:i:s', $ts);
         $end   = date('Y-m-d H:i:s', $ts + 60 * $this->session_minutes($type, $qty));
         $this->assert_free($studio_id, $photographer_id, $start, $end);
@@ -1268,7 +1360,7 @@ class Dse_studio_model extends App_Model
     public function check_payment_due($package_id)
     {
         $p = $this->package($package_id);
-        if ($p['status'] !== 'active') {
+        if ($p['status'] !== 'active' || $this->promise_state($p) === 'waiting') { // على وعد دفع لسه ميعاده ← التذكير بييجي يوم الوعد
             return false;
         }
         $paid = $this->package_paid_ratio($p);
@@ -3542,6 +3634,7 @@ class Dse_studio_model extends App_Model
             dse_studio_add_missing_columns(['dse_clients' => ['renewal_status', 'renewal_note', 'renewal_updated_at', 'wa_link_error'], 'dse_packages' => ['historic', 'grace_days'], 'dse_posts' => ['scheduled'],
                 'dse_content_items' => ['viral', 'views']]);
             dse_studio_add_missing_columns(['dse_clients' => ['specialty', 'specialty_other']]); // 1.9.5
+            dse_studio_add_missing_columns(['dse_packages' => ['promise_date', 'promise_target', 'promise_note', 'promise_inst_id']]); // 2.6.0 وعد الدفع
             dse_studio_add_missing_columns(['dse_posts' => ['shooter_id', 'editor_id', 'rate_token']]); // 2.0.0 KPI
             dse_studio_add_missing_columns(['dse_content_plans' => ['review_status', 'due_date', 'requested_at', 'request_reason', 'submitted_at', 'reviewed_at', 'reviewed_by', 'review_note', 'task_id']]); // 2.2.0
             $CI = &get_instance();

@@ -54,6 +54,10 @@ function dse_studio_schema()
                 '`activated_at` DATETIME NULL',
                 '`historic` TINYINT NOT NULL DEFAULT 0', // باقة قديمة قبل السيستم (اتدفعت واتصرفت برا)
                 '`grace_days` INT NULL',                 // فترة سماح خاصة بالباقة دي (NULL = الإعداد العام 15)
+                '`promise_date` DATE NULL',              // اتفعلت على وعد دفع: هيدفع يوم كام (2.6.0)
+                '`promise_target` DECIMAL(12,2) NULL',   // المدفوع لازم يوصل لكام علشان الوعد يتنفذ
+                '`promise_note` VARCHAR(255) NULL',
+                '`promise_inst_id` INT NULL',            // القسط اللي اتعمل للوعد (للتذكير والتحصيل)
             ],
             'indexes' => ['idx_dse_packages_client' => '(`clientid`, `status`)'],
         ],
@@ -367,6 +371,7 @@ function dse_studio_default_options()
         'dse_payment_notify_staff_ids' => '5,6',
         'dse_activation_paid_pct'  => '50',
         'dse_grace_days'           => '15',
+        'dse_promise_max_days'     => '14',  // الحجز على وعد دفع: أقصى أيام لحد ميعاد الدفع
         'dse_renewal_days_before'  => '7',
         'dse_content_notify_staff_ids' => '1,5,6', // تنبيهات التصوير والمحتوى والباقات: إبراهيم وإنجي عماد ومريم ناجي
         'dse_film_gap_days'        => '7',     // بقاله الأيام دي مصوّرش ← تنبيه
@@ -386,7 +391,7 @@ function dse_studio_default_options()
 
 if (!defined('DSE_STUDIO_SCHEMA_VERSION')) {
 /** نسخة الجداول — زوّدها مع أي جدول جديد */
-    define('DSE_STUDIO_SCHEMA_VERSION', '20');
+    define('DSE_STUDIO_SCHEMA_VERSION', '21');
 }
 
 if (!function_exists('dse_studio_ensure_schema')) {

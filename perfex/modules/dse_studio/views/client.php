@@ -165,6 +165,9 @@ $closed_pkgs = array_values(array_filter($packages, function ($p) { return !in_a
                 <b><?= html_escape($p['name']); ?></b> · <?= dse_money($p['price']); ?> · <?= dse_day($p['start_date']); ?> ← <?= dse_day($p['end_date']); ?>
                 <span class="label label-<?= ['pending' => 'warning', 'active' => 'success', 'expired' => 'default', 'cancelled' => 'default'][$p['status']]; ?>"><?= dse_package_statuses()[$p['status']]; ?></span>
                 <?php if (!empty($p['historic'])) { ?><span class="label label-default">قديمة — قبل السيستم</span><?php } ?>
+                <?php if (!empty($p['promise_date'])) { $plate = $p['promise_date'] < date('Y-m-d'); $pleft = max(0, (float) $p['promise_target'] - $paidv); ?>
+                  <?php if ($pleft > 0.5) { ?><span class="label label-<?= $plate ? 'danger' : 'info'; ?>"><?= $plate ? '⛔ كان واعد يدفع ' . dse_money($pleft) . ' يوم ' . dse_day($p['promise_date']) . ' ومدفعش — مفيش حجز جديد' : '🤝 على وعد دفع ' . dse_money($pleft) . ' يوم ' . dse_day($p['promise_date']); ?></span><?php } ?>
+                <?php } ?>
                 <?php if ($p['status'] === 'active' && $p['end_date'] < date('Y-m-d')) { ?><span class="label label-warning">⏳ فترة سماح لحد <?= dse_day($gend); ?> علشان الرصيد اللي فاضل<?= isset($p['grace_days']) && $p['grace_days'] !== null && $p['grace_days'] !== '' ? ' (اتمدّت)' : ''; ?></span><?php } ?>
               </div>
 
@@ -251,6 +254,20 @@ $closed_pkgs = array_values(array_filter($packages, function ($p) { return !in_a
                 </details>
               <?php } ?>
 
+              <?php if ($can_pkg && ($p['status'] === 'pending' || ($p['status'] === 'active' && !empty($p['promise_date']) && is_admin()))) { $ext = $p['status'] === 'active'; $maxd = max(1, (int) (get_option('dse_promise_max_days') ?: 14)); ?>
+                <details class="dse-box" <?= $p['status'] === 'pending' ? 'open' : ''; ?>><summary><b><?= $ext ? '🤝 مدّ وعد الدفع (أدمن)' : '🤝 هيدفع كمان كام يوم؟ فعّلها على وعد دفع'; ?></b></summary>
+                  <p class="small text-muted"><?= $ext ? 'غيّر ميعاد الدفع — القسط بيتعدل معاه.' : 'الباقة بتشتغل دلوقتي وتقدر تحجز وتصوّر، ويتعمل قسط بالمبلغ في ميعاد الوعد (التذكير بيوصل لوحده). لو الميعاد عدّى ومدفعش: الحجوزات اللي اتعملت بتفضل، بس مفيش حجز جديد لحد ما يدفع.'; ?></p>
+                  <?= form_open(admin_url('dse_studio/promise_package/' . $p['id']), ['class' => 'form-inline']); ?>
+                    <label class="small">هيدفع يوم</label>
+                    <input type="date" name="pay_date" class="form-control input-sm" required min="<?= date('Y-m-d'); ?>" max="<?= date('Y-m-d', strtotime('+' . $maxd . ' days')); ?>" value="<?= $ext ? html_escape($p['promise_date']) : date('Y-m-d', strtotime('+3 days')); ?>">
+                    <label class="small">مبلغ</label>
+                    <input type="number" name="amount" min="1" step="any" class="form-control input-sm" style="width:120px" value="<?= $ext ? round(max(0, (float) $p['promise_target'] - $paidv)) : round(max(0, $left)); ?>" <?= $ext ? '' : 'required'; ?>>
+                    <input name="note" class="form-control input-sm" placeholder="ملاحظة (مثلًا: هيحوّل فودافون كاش)" style="min-width:200px">
+                    <button class="btn btn-info btn-sm"><?= $ext ? 'مدّ الوعد' : '🤝 فعّل على وعد دفع'; ?></button>
+                  <?= form_close(); ?>
+                </details>
+              <?php } ?>
+
               <!-- سجّل دفعة -->
               <?php if ($left > 0.5 && $can_pkg && $p['status'] !== 'cancelled') { ?>
                 <details class="dse-box dse-box-pay" <?= $open ? 'open' : ''; ?>>
@@ -314,7 +331,7 @@ $closed_pkgs = array_values(array_filter($packages, function ($p) { return !in_a
                         foreach ($ni as $t => $q) { if (($oi[$t] ?? 0) != $q) { $ch[] = dse_type_name($t) . ' ' . dse_num($oi[$t] ?? 0) . '←' . dse_num($q); } }
                         if ($e['old_price'] != $e['new_price']) { $ch[] = 'السعر ' . dse_money($e['old_price']) . ' ← ' . dse_money($e['new_price']); }
                         if ($e['old_end_date'] != $e['new_end_date']) { $ch[] = ($e['event'] === 'grace' ? 'من ' . dse_day($e['old_end_date']) . ' ' : '') . 'لحد ' . dse_day($e['new_end_date']); } ?>
-                      <div><?= in_array($e['event'], ['renew', 'grace', 'service', 'fix'], true) ? '' : '⬆️ '; ?><?= ['upgrade' => 'ترقية', 'downgrade' => 'تخفيض', 'edit' => 'تعديل', 'renew' => '🔄 تجديد', 'grace' => '⏳ مدّ السماح', 'service' => '➕ خدمة', 'fix' => '🛠 تصحيح'][$e['event']] ?? $e['event']; ?> <?= dse_day($e['created_at']); ?>:
+                      <div><?= in_array($e['event'], ['renew', 'grace', 'service', 'fix', 'promise', 'promise_extend', 'promise_kept'], true) ? '' : '⬆️ '; ?><?= ['upgrade' => 'ترقية', 'downgrade' => 'تخفيض', 'edit' => 'تعديل', 'renew' => '🔄 تجديد', 'grace' => '⏳ مدّ السماح', 'service' => '➕ خدمة', 'fix' => '🛠 تصحيح', 'promise' => '🤝 وعد دفع', 'promise_extend' => '🤝 مدّ الوعد', 'promise_kept' => '✅ الوعد اتنفذ'][$e['event']] ?? $e['event']; ?> <?= dse_day($e['created_at']); ?>:
                         <?= implode(' · ', $ch); ?><?= $e['note'] ? ' — ' . html_escape($e['note']) : ''; ?></div>
                     <?php } ?>
                   </div>

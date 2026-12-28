@@ -2131,6 +2131,56 @@ test('باقتين شغالين: الحجز بيتخصم من اللي فيها 
     $m->fixed_time = strtotime('2026-11-02 10:00:00');
 });
 
+test('تفعيل على وعد دفع: نحجز ونصوّر قبل ما يدفع · قسط يوم الوعد · الميعاد عدّى ← مفيش حجز جديد · دفع ← الوعد يتقفل', function () use ($m, $db) {
+    $m->fixed_time = strtotime('2026-12-20 10:00:00');
+    $db->insert('tblclients', ['company' => 'سامح']); $c = $db->insert_id();
+    $p = $m->create_package($c, 'Pro', 12000, '2026-12-20', 30, ['reel' => 8, 'trainer_hours' => 4]);
+    throws(function () use ($m, $c) { $m->book_session($c, $m->studios()[0]['id'], '2026-12-21 12:00', 'trainer_hours', 1); }, 'على وعد دفع');
+    throws(function () use ($m, $p) { $m->activate_on_promise($p, '2026-12-19', 6000); }, 'النهارده أو بعد كده');
+    throws(function () use ($m, $p) { $m->activate_on_promise($p, '2027-01-20', 6000); }, 'أقصى وعد 14 يوم');
+    throws(function () use ($m, $p) { $m->activate_on_promise($p, '2026-12-23', 20000); }, 'أكبر من الباقي');
+    $msg = $m->activate_on_promise($p, '2026-12-23', 6000, 'هيحوّل إنستاباي');
+    ok(strpos($msg, 'تقدر تحجز') !== false, $msg);
+    $pk = $m->package($p);
+    ok($pk['status'] === 'active' && $pk['promise_date'] === '2026-12-23' && (float) $pk['promise_target'] == 6000);
+    ok($m->promise_state($pk) === 'waiting');
+    $ins = $m->package_installments($p);
+    ok(count($ins) === 1 && $ins[0]['due_date'] === '2026-12-23' && (float) $ins[0]['amount'] == 6000, 'قسط يوم الوعد');
+    ok(!$m->check_payment_due($p), 'مفيش تنبيه "لازم يدفع" قبل ميعاد الوعد');
+    $s1 = $m->book_session($c, $m->studios()[0]['id'], '2026-12-21 12:00', 'trainer_hours', 1);
+    ok($s1 > 0, 'اتحجز قبل الدفع');
+    $sum = $m->client_summary($c);
+    $pi = $pe = $pp = $pb = $balances = [];
+    foreach ($sum['packages'] as $x) { $balances[$x['id']] = $m->balance($x['id']); $pi[$x['id']] = $m->package_invoices($x['id']); $pe[$x['id']] = $m->package_events($x['id']); $pp[$x['id']] = $m->package_paid_amount($x); $pb[$x['id']] = $m->package_has_activity($x['id']); }
+    $html = render('client', $sum + ['studios' => $m->studios(), 'staff' => [], 'sessions' => $m->client_sessions($c), 'scripts' => [], 'posts' => [],
+        'outbox' => [], 'invoices' => [], 'balances' => $balances, 'pkg_invoices' => $pi, 'pkg_events' => $pe, 'pkg_paid' => $pp, 'pkg_busy' => $pb, 'free_invoices' => [], 'pay_modes' => $m->payment_modes(), 'pkg_payments' => []]);
+    ok(strpos($html, '🤝 على وعد دفع 6,000') !== false || strpos($html, '⛔ كان واعد يدفع 6,000') !== false && strpos($html, 'مدّ وعد الدفع') !== false && strpos($html, 'promise_package/') !== false, 'الليبل وفورم مدّ الوعد');
+    $db->insert('tblclients', ['company' => 'شغال']); $c2 = $db->insert_id();
+    $p2 = $m->create_package($c2, 'Pro', 5000, '2026-12-20', 30, ['reel' => 4]); $m->record_payment($p2, 5000, '2026-12-20');
+    throws(function () use ($m, $p2) { $m->activate_on_promise($p2, '2026-12-25', 1000); }, 'شغالة خلاص');
+    // الميعاد عدّى ومدفعش
+    $m->fixed_time = strtotime('2026-12-24 10:00:00');
+    ok($m->promise_state($m->package($p)) === 'broken');
+    throws(function () use ($m, $c) { $m->book_session($c, $m->studios()[0]['id'], '2026-12-26 12:00', 'trainer_hours', 1); }, 'ومدفعش');
+    ok(q('SELECT status FROM tbldse_sessions WHERE id = ?', [$s1])[0]['status'] === 'booked', 'الحجز القديم فاضل');
+    ok(count($m->check_installments()) >= 1, 'تنبيه قسط متأخر');
+    // مدّ الوعد (أدمن): نفس القسط بيتعدل
+    $m->activate_on_promise($p, '2026-12-27', '');
+    ok(count($m->package_installments($p)) === 1 && $m->package_installments($p)[0]['due_date'] === '2026-12-27', 'القسط اتعدل مش اتكرر');
+    ok($m->promise_state($m->package($p)) === 'waiting');
+    $m->book_session($c, $m->studios()[0]['id'], '2026-12-26 12:00', 'trainer_hours', 1);
+    // دفع ← الوعد يتقفل ويتسجل
+    $m->fixed_time = strtotime('2026-12-26 10:00:00');
+    $m->record_payment($p, 6000, '2026-12-26');
+    $m->sync_package_status($p);
+    $pk = $m->package($p);
+    ok($pk['promise_date'] === null && $pk['status'] === 'active', 'الوعد اتقفل والباقة شغالة');
+    $ev = array_column($m->package_events($p), 'event');
+    ok(in_array('promise', $ev, true) && in_array('promise_extend', $ev, true) && in_array('promise_kept', $ev, true), implode(',', $ev));
+    ok(!array_filter($m->package_installments($p), function ($x) { return $x['state'] !== 'paid'; }), 'قسط الوعد مبقاش متأخر');
+    $m->fixed_time = strtotime('2026-11-02 10:00:00');
+});
+
 test('بلاجين الـ KPI لوحدها (من غير الاستوديو): التاسكات شغالة والمؤشرات التانية من غير داتا', function () {
     $d = new FakeDb();
     foreach (dse_kpi_schema() as $t => $def) { foreach (dse_kpi_create_sql($t, $def, 'tbl', 'sqlite') as $sql) { $d->pdo->exec(str_replace('`', '"', $sql)); } }

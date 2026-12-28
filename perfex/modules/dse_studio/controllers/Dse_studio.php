@@ -438,6 +438,19 @@ class Dse_studio extends AdminController
         }, admin_url('dse_studio/client/' . $p['clientid']));
     }
 
+    /** فعّل على وعد دفع (أو مدّ الوعد — أدمن بس) */
+    public function promise_package($package_id)
+    {
+        $m = $this->dse_studio_model;
+        $p = $m->package($package_id);
+        if (!empty($p['promise_date']) && !is_admin()) {
+            access_denied(DSE_STUDIO_MODULE_NAME);
+        }
+        $this->act('edit', function () use ($m, $package_id) {
+            return $m->activate_on_promise($package_id, $this->input->post('pay_date'), $this->input->post('amount'), $this->input->post('note'));
+        }, admin_url('dse_studio/client/' . $p['clientid'] . '#tab-pkg'));
+    }
+
     public function activate_package($package_id)
     {
         $m = $this->dse_studio_model;
