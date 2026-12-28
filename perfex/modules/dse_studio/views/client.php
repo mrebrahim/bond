@@ -59,6 +59,36 @@ $closed_pkgs = array_values(array_filter($packages, function ($p) { return !in_a
       </div>
       <?php } ?>
 
+      <!-- ===== وقف العميل (مؤقت / خالص) ===== -->
+      <div class="col-md-12">
+        <?php if (!empty($paused)) { ?>
+          <div class="alert alert-info" style="margin-bottom:10px">
+            <b><?= $paused['end_date'] ? '⏸ العميل واقف لحد ' . dse_day($paused['end_date']) : '⛔ العميل واقف خالص (مش هيكمل)'; ?></b> — من <?= dse_day($paused['start_date']); ?>
+            · <?= html_escape(dse_churn_reasons()[$paused['reason']][0] ?? $paused['reason']); ?><?= $paused['note'] ? ' — "' . html_escape($paused['note']) . '"' : ''; ?>
+            <div class="small">مبيتحسبش على حد في الـ KPI · مفيش تنبيهات شغل ولا "لازم ينزل النهارده" ولا إنقاذ ميعاد ولا تجديد تلقائي. التحصيل بس اللي شغال لو عليه فلوس.</div>
+            <?php if (is_admin()) { ?>
+              <?= form_open(admin_url('dse_studio/resume_client/' . $cid), ['class' => 'mtop5', 'onsubmit' => "return confirm('العميل يرجع يتحسب من النهارده؟')"]); ?><button class="btn btn-success btn-xs">▶️ رجع — يتحسب من النهارده</button><?= form_close(); ?>
+            <?php } ?>
+          </div>
+        <?php } elseif (is_admin()) { ?>
+          <details class="mbot10"><summary class="small text-muted">⏸ العميل وقف أو مش هيكمل؟ وقّفه علشان الفريق ميتحاسبش عليه</summary>
+            <?= form_open(admin_url('dse_studio/pause_client/' . $cid), ['class' => 'mtop5']); ?>
+              <div class="row">
+                <div class="col-sm-2 col-xs-6 form-group"><label class="small">من</label><input type="date" name="from" value="<?= date('Y-m-d'); ?>" class="form-control input-sm" required></div>
+                <div class="col-sm-2 col-xs-6 form-group"><label class="small">لحد (فاضي = خالص)</label><input type="date" name="until" class="form-control input-sm"></div>
+                <div class="col-sm-3 col-xs-12 form-group"><label class="small">السبب</label><select name="reason" class="form-control input-sm" required><option value="">— اختار —</option><?php foreach (dse_churn_reasons() as $k => $r) { ?><option value="<?= $k; ?>"><?= html_escape($r[0]); ?></option><?php } ?></select></div>
+                <div class="col-sm-5 col-xs-12 form-group"><label class="small">حصل إيه</label><input name="note" class="form-control input-sm" required placeholder="مسافر لحد آخر الشهر / قال مش هيكمل بعد الباقة دي …"></div>
+              </div>
+              <button class="btn btn-warning btn-sm">⏸ وقّف العميل</button>
+              <span class="small text-muted">الأدمن بس. الوقف الخالص بيعلّمه "مش هيجدد". مفيش حاجة بتتمسح.</span>
+            <?= form_close(); ?>
+          </details>
+        <?php } ?>
+        <?php if (!empty($pauses) && (count($pauses) > 1 || empty($paused))) { ?>
+          <div class="small text-muted mbot10">وقفات قبل كده: <?php foreach ($pauses as $q) { if (!empty($paused) && $q['id'] === $paused['id']) { continue; } echo dse_day($q['start_date']) . ' ← ' . ($q['end_date'] ? dse_day($q['end_date']) : 'خالص') . ' · '; } ?></div>
+        <?php } ?>
+      </div>
+
       <!-- ===== بطاقة العميل: الأرقام اللي بتدور عليها في ثانية ===== -->
       <div class="col-md-12">
         <div class="panel_s"><div class="panel-body dse-card">

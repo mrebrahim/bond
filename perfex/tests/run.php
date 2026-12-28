@@ -2375,6 +2375,39 @@ test('التجديد التلقائي: آخر يوم في الباقة ← با�
     $m->fixed_time = strtotime('2026-11-02 10:00:00');
 });
 
+test('وقف العميل: مبيتحسبش على الفريق في الـ KPI · مفيش تنبيهات شغل ولا إنقاذ ولا تجديد تلقائي · الوقف الخالص = "مش هيجدد" · الرجوع بيتحسب من النهارده', function () use ($m, $db) {
+    global $OPTIONS;
+    $keep = $OPTIONS['dse_kpi_roles'] ?? null;
+    $OPTIONS['dse_kpi_roles'] = json_encode(['16' => 'account']);
+    $m->fixed_time = strtotime('2030-05-20 10:00:00');
+    $db->insert('tblclients', ['company' => 'د. واقف']); $c = $db->insert_id();
+    $m->create_package($c, 'شهري', 5000, '2030-05-01', 30, ['reel' => 4]);
+    $kp = function () use ($db, $m) { $k = new Dse_kpi_model(); $k->db = $db; $k->studio = $m; $k->fixed_time = strtotime('2030-05-20 10:00:00'); return $k->compute(16, '2030-05')['metrics']['client_followup']; };
+    $f = $kp();
+    ok(strpos(implode(' ', $f['items']), 'د. واقف') !== false, 'قبل الوقف: محسوب على مارينا');
+    throws(function () use ($m, $c) { $m->pause_client($c, ['from' => '2030-05-01', 'reason' => 'pause']); }, 'حصل إيه');
+    throws(function () use ($m, $c) { $m->pause_client($c, ['from' => '2030-05-01', 'note' => 'x']); }, 'السبب');
+    throws(function () use ($m, $c) { $m->pause_client($c, ['from' => '2030-05-10', 'until' => '2030-05-01', 'reason' => 'pause', 'note' => 'x']); }, 'التواريخ');
+    $m->add_alert($c, 'no_content', 'nc:pause:' . $c, 'محتاج ييجي يصوّر');
+    $msg = $m->pause_client($c, ['from' => '2030-05-01', 'reason' => 'business', 'note' => 'قفل العيادة']);
+    ok(strpos($msg, 'وقف خالص') !== false, $msg);
+    ok(q("SELECT handled_at FROM tbldse_alerts WHERE dedupe_key = ?", ['nc:pause:' . $c])[0]['handled_at'] !== null, 'التنبيه المفتوح اتقفل');
+    ok($m->add_alert($c, 'rescue_chase', 'rc:pause:' . $c, 'x') === false, 'مفيش تنبيهات شغل جديدة');
+    ok($m->add_alert($c, 'installment_due', 'inst:pause:' . $c, 'قسط') > 0, 'الفلوس شغالة');
+    ok(q('SELECT renewal_status FROM tbldse_clients WHERE clientid = ?', [$c])[0]['renewal_status'] === 'lost', 'مش هيجدد');
+    ok($m->is_paused($c) && count($m->paused_clients()) >= 1);
+    throws(function () use ($m, $c) { $m->pause_client($c, ['from' => '2030-05-15', 'reason' => 'pause', 'note' => 'x']); }, 'واقف أصلًا');
+    $f = $kp();
+    ok(strpos(implode(' ', $f['items']), 'د. واقف') === false, 'بعد الوقف: مبيتحسبش على حد');
+    $m->resume_client($c);
+    ok(!$m->is_paused($c) && $m->is_paused($c, '2030-05-10') && (string) q('SELECT renewal_status FROM tbldse_clients WHERE clientid = ?', [$c])[0]['renewal_status'] === '', 'رجع من النهارده — والفترة اللي فاتت لسه واقفة');
+    // وقف مؤقت لحد تاريخ في المستقبل ← بيرجع لوحده
+    $m->pause_client($c, ['from' => '2030-05-22', 'until' => '2030-05-25', 'reason' => 'pause', 'note' => 'مسافر']);
+    ok(!$m->is_paused($c) && $m->is_paused($c, '2030-05-23') && !$m->is_paused($c, '2030-05-26'));
+    $OPTIONS['dse_kpi_roles'] = $keep;
+    $m->fixed_time = strtotime('2026-11-02 10:00:00');
+});
+
 test('بلاجين الـ KPI لوحدها (من غير الاستوديو): التاسكات شغالة والمؤشرات التانية من غير داتا', function () {
     $d = new FakeDb();
     foreach (dse_kpi_schema() as $t => $def) { foreach (dse_kpi_create_sql($t, $def, 'tbl', 'sqlite') as $sql) { $d->pdo->exec(str_replace('`', '"', $sql)); } }

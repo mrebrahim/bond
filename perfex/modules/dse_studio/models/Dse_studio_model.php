@@ -1764,7 +1764,7 @@ class Dse_studio_model extends App_Model
             $stock = $r['ready'];
             for ($d = 0; $d <= $days; $d++) {
                 $day = date('Y-m-d', strtotime($this->today() . ' +' . $d . ' days'));
-                if (($r['slots'][(int) date('w', strtotime($day))] ?? null) !== 'reel' || $this->posted_on($r['clientid'], 'reel', $day)) {
+                if (($r['slots'][(int) date('w', strtotime($day))] ?? null) !== 'reel' || $this->posted_on($r['clientid'], 'reel', $day) || $this->is_paused($r['clientid'], $day)) {
                     continue;
                 }
                 if ($stock > 0) {
@@ -1993,6 +1993,122 @@ class Dse_studio_model extends App_Model
         return $out;
     }
 
+    // =================================================================
+    // 2.9.0 وقف العميل (مؤقت لحد تاريخ / خالص) — مبيتحسبش على الفريق
+    // =================================================================
+    /** تنبيهات الشغل اللي بتسكت لما العميل واقف (الفلوس والتحصيل بيكمّلوا) */
+    public static $pause_quiet = ['client_inactive', 'no_content', 'package_ending', 'renewal_due', 'rating_missing', 'rating_ask', 'rescue_script', 'rescue_chase', 'rescue_design', 'plan_review', 'plan_returned', 'no_group'];
+    private $pause_cache = null;
+
+    private function pauses_all()
+    {
+        if ($this->pause_cache === null) {
+            $this->pause_cache = [];
+            if ($this->has_table('dse_client_pauses')) {
+                foreach ($this->rows('SELECT * FROM ' . $this->tbl('dse_client_pauses') . ' ORDER BY start_date, id') as $r) {
+                    $this->pause_cache[(int) $r['clientid']][] = $r;
+                }
+            }
+        }
+        return $this->pause_cache;
+    }
+
+    /** العميل واقف في اليوم ده (أو في أي يوم من الفترة لو اديت $to)؟ ← الوقفة نفسها */
+    public function is_paused($clientid, $day = null, $to = null)
+    {
+        $day = $day ?: $this->today();
+        $to  = $to ?: $day;
+        foreach ($this->pauses_all()[(int) $clientid] ?? [] as $r) {
+            if ($r['start_date'] <= $to && ($r['end_date'] === null || $r['end_date'] === '' || $r['end_date'] >= $day)) {
+                return $r;
+            }
+        }
+        return null;
+    }
+
+    public function client_pauses($clientid)
+    {
+        return array_reverse($this->pauses_all()[(int) $clientid] ?? []);
+    }
+
+    /** العملاء الواقفين النهارده */
+    public function paused_clients()
+    {
+        $out = [];
+        foreach ($this->pauses_all() as $cid => $rows) {
+            if ($r = $this->is_paused($cid)) {
+                $out[] = $r + ['company' => $this->client($cid)['company']];
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * وقّف العميل (الأدمن بس): from (افتراضي النهارده) · until (فاضي = خالص، مش هيكمل) · reason (أسباب الخسارة) · note (لازم).
+     * بيقفل تنبيهات الشغل المفتوحة عليه ومواعيد الإنقاذ، والوقف الخالص بيعلّمه "مش هيجدد" (مفيش تجديد تلقائي).
+     */
+    public function pause_client($clientid, array $in)
+    {
+        $this->ensure_renewal_columns();
+        $c     = $this->client($clientid);
+        $from  = (string) ($in['from'] ?? '') ?: $this->today();
+        $until = trim((string) ($in['until'] ?? ''));
+        $note  = trim((string) ($in['note'] ?? ''));
+        $why   = (string) ($in['reason'] ?? '');
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $from) || ($until !== '' && (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $until) || $until < $from))) {
+            throw new Exception('التواريخ غلط — "لحد" لازم تبقى بعد "من"');
+        }
+        if ($from < date('Y-m-d', strtotime($this->today() . ' -60 days'))) {
+            throw new Exception('أقصى حاجة بأثر رجعي 60 يوم');
+        }
+        if (!isset(dse_churn_reasons()[$why])) {
+            throw new Exception('اختار السبب');
+        }
+        if ($note === '') {
+            throw new Exception('اكتب حصل إيه بالظبط');
+        }
+        if ($this->is_paused($clientid, $from, $until ?: '9999-12-31')) {
+            throw new Exception($c['company'] . ' واقف أصلًا في الفترة دي — رجّعه الأول أو عدّل الوقفة');
+        }
+        $this->db->insert($this->tbl('dse_client_pauses'), [
+            'clientid' => (int) $clientid, 'start_date' => $from, 'end_date' => $until ?: null, 'reason' => $why, 'note' => mb_substr($note, 0, 255),
+            'created_by' => $this->staff_id(), 'created_at' => $this->now(),
+        ]);
+        $this->pause_cache = null;
+        // تنبيهات الشغل المفتوحة عليه ← تتقفل · مواعيد الإنقاذ من أول الوقف ← تتلغي
+        $this->db->query('UPDATE ' . $this->tbl('dse_alerts') . " SET handled_at = ?, resolution = ? WHERE clientid = ? AND handled_at IS NULL AND alert_key IN ('" . implode("','", self::$pause_quiet) . "')",
+            [$this->now(), 'العميل واقف', (int) $clientid]);
+        if ($this->has_table('dse_slot_rescue')) {
+            $this->db->query('UPDATE ' . $this->tbl('dse_slot_rescue') . " SET status = 'cancelled', note = ?, resolved_at = ? WHERE clientid = ? AND status IN ('open','voice','design') AND slot_day >= ?" . ($until ? ' AND slot_day <= ?' : ''),
+                array_merge(['العميل واقف', $this->now(), (int) $clientid, $from], $until ? [$until] : []));
+        }
+        if ($until === '') {
+            $this->set_renewal_status($clientid, 'lost', $note, $why === 'pause' ? null : $why);
+        }
+        return $until === '' ? $c['company'] . ' وقف خالص من ' . dse_day($from) . ' — مبقاش بيتحسب على حد ومفيش تجديد تلقائي'
+            : $c['company'] . ' واقف من ' . dse_day($from) . ' لحد ' . dse_day($until) . ' — مبيتحسبش على حد في الفترة دي';
+    }
+
+    /** رجّع العميل (الوقفة بتخلص امبارح) — ولو الوقفة لسه مبدأتش بتتلغي */
+    public function resume_client($clientid)
+    {
+        $r = $this->is_paused($clientid) ?: $this->row('SELECT * FROM ' . $this->tbl('dse_client_pauses') . ' WHERE clientid = ? AND start_date > ? ORDER BY start_date LIMIT 1', [(int) $clientid, $this->today()]);
+        if (!$r) {
+            throw new Exception('العميل مش واقف');
+        }
+        if ($r['start_date'] >= $this->today()) {
+            $this->db->delete($this->tbl('dse_client_pauses'), ['id' => (int) $r['id']]); // وقفة لسه مبدأتش
+        } else {
+            $this->db->update($this->tbl('dse_client_pauses'), ['end_date' => date('Y-m-d', strtotime($this->today() . ' -1 day')), 'ended_by' => $this->staff_id()], ['id' => (int) $r['id']]);
+        }
+        $this->pause_cache = null;
+        $x = $this->row('SELECT renewal_status FROM ' . $this->tbl('dse_clients') . ' WHERE clientid = ?', [(int) $clientid]);
+        if (($x['renewal_status'] ?? '') === 'lost' && ($r['end_date'] ?? null) === null) {
+            $this->set_renewal_status($clientid, '', 'رجع بعد الوقف');
+        }
+        return $this->client($clientid)['company'] . ' رجع — بيتحسب من النهارده';
+    }
+
     /** فواتير العميل اللي محتاجة تتحصل (لصفحة العميل) */
     public function client_collections($clientid)
     {
@@ -2033,7 +2149,7 @@ class Dse_studio_model extends App_Model
                 continue;
             }
             $x = $this->row('SELECT renewal_status FROM ' . $this->tbl('dse_clients') . ' WHERE clientid = ?', [$cid]);
-            if (($x['renewal_status'] ?? '') === 'lost' || $this->row('SELECT id FROM ' . $this->tbl('dse_package_events') . " WHERE event = 'renew' AND note = ?", ['تجديد من باقة #' . $p['id']])) {
+            if (($x['renewal_status'] ?? '') === 'lost' || $this->is_paused($cid, $p['end_date']) || $this->is_paused($cid) || $this->row('SELECT id FROM ' . $this->tbl('dse_package_events') . " WHERE event = 'renew' AND note = ?", ['تجديد من باقة #' . $p['id']])) {
                 continue;
             }
             try {
@@ -2720,6 +2836,9 @@ class Dse_studio_model extends App_Model
     // =================================================================
     public function add_alert($clientid, $key, $dedupe, $message, $priority = 'normal')
     {
+        if ($clientid && in_array($key, self::$pause_quiet, true) && $this->is_paused($clientid)) {
+            return false; // العميل واقف ← مفيش تنبيهات شغل عليه (الفلوس بس)
+        }
         if ($this->row('SELECT id FROM ' . $this->tbl('dse_alerts') . ' WHERE dedupe_key = ?', [$dedupe])) {
             return false;
         }
@@ -3909,7 +4028,7 @@ class Dse_studio_model extends App_Model
         $day = $this->today();
         $out = [];
         foreach ($this->rows('SELECT s.clientid, s.type, ' . $this->name_sql('c') . ' AS company FROM ' . $this->tbl('dse_publish_slots') . ' s JOIN ' . $this->tbl('clients') . ' c ON c.userid = s.clientid WHERE s.weekday = ? ORDER BY company', [(int) date('w', $this->t())]) as $r) {
-            if (!$this->active_package($r['clientid'])) {
+            if (!$this->active_package($r['clientid']) || $this->is_paused($r['clientid'], $day)) {
                 continue;
             }
             $r['done'] = $this->posted_on($r['clientid'], $r['type'], $day);
@@ -4261,7 +4380,7 @@ class Dse_studio_model extends App_Model
             dse_studio_add_missing_columns(['dse_posts' => ['shooter_id', 'editor_id', 'rate_token']]); // 2.0.0 KPI
             dse_studio_add_missing_columns(['dse_content_plans' => ['review_status', 'due_date', 'requested_at', 'request_reason', 'submitted_at', 'reviewed_at', 'reviewed_by', 'review_note', 'task_id']]); // 2.2.0
             $CI = &get_instance();
-            foreach (['dse_publish_slots', 'dse_content_plans', 'dse_content_items', 'dse_package_services', 'dse_package_installments', 'dse_churn', 'dse_slot_rescue', 'dse_collect'] as $t) { // جداول اتضافت بعد كده
+            foreach (['dse_publish_slots', 'dse_content_plans', 'dse_content_items', 'dse_package_services', 'dse_package_installments', 'dse_churn', 'dse_slot_rescue', 'dse_collect', 'dse_client_pauses'] as $t) { // جداول اتضافت بعد كده
                 if (is_object($CI) && isset($CI->db) && !$CI->db->table_exists($this->tbl($t))) {
                     foreach (dse_studio_create_sql($t, dse_studio_schema()[$t], db_prefix(), ($CI->db->dbdriver ?? 'mysqli') === 'sqlite' ? 'sqlite' : 'mysql', 'utf8mb4') as $sql) {
                         $CI->db->query($sql);

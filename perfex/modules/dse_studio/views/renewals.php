@@ -5,6 +5,14 @@ $labels = ['' => ['لسه', 'default'], 'contacted' => ['اتكلمنا', 'info'
 $tabs   = ['open' => 'المفتوحين', 'contacted' => 'اتكلمنا', 'later' => 'بعدين', 'lost' => 'مش هيجدد', '' => 'الكل', 'churn' => '📉 ليه بيمشوا'];
 ?>
 <div id="wrapper"><div class="content">
+  <?php if (!empty($paused)) { ?>
+  <div class="alert alert-info">
+    <b>⏸ عملاء واقفين (<?= count($paused); ?>)</b> — مبيتحسبوش على حد في الـ KPI
+    <?php foreach ($paused as $q) { ?>
+      <div class="small"><a href="<?= admin_url('dse_studio/client/' . (int) $q['clientid']); ?>"><?= html_escape($q['company']); ?></a> · <?= $q['end_date'] ? 'لحد ' . dse_day($q['end_date']) : 'خالص'; ?> · <?= html_escape(dse_churn_reasons()[$q['reason']][0] ?? $q['reason']); ?><?= $q['note'] ? ' — ' . html_escape($q['note']) : ''; ?></div>
+    <?php } ?>
+  </div>
+  <?php } ?>
   <div class="panel_s"><div class="panel-body">
     <h4 class="tw-font-semibold" style="margin-top:0">🔄 مستنيين تجديد <span class="text-muted"><?= $status === 'churn' ? '' : '(' . count($rows) . ')'; ?></span></h4>
     <p class="text-muted" style="margin:0">العملاء اللي آخر باقة ليهم خلصت أو هتخلص خلال <?= (int) (get_option('dse_renewal_days_before') ?: 7); ?> أيام ومجددوش. ابعتله "طلب تجديد الاشتراك" على الجروب، وسجّل حصل إيه. لما يجدد بيختفي من هنا لوحده.

@@ -367,6 +367,20 @@ function dse_studio_schema()
             ],
             'indexes' => ['uq_dse_collect_invoice' => 'UNIQUE (`invoice_id`)'],
         ],
+        'dse_client_pauses' => [ // 2.9.0 عميل واقف (مؤقت لحد تاريخ / خالص) ← مبيتحسبش على حد في الـ KPI ومفيش تنبيهات شغل
+            'cols' => [
+                '{pk}',
+                '`clientid` INT NOT NULL',
+                '`start_date` DATE NOT NULL',
+                '`end_date` DATE NULL',               // فاضي = واقف خالص (مش هيكمل)
+                '`reason` VARCHAR(30) NULL',
+                '`note` VARCHAR(255) NULL',
+                '`created_by` INT NULL',
+                '`created_at` DATETIME NOT NULL',
+                '`ended_by` INT NULL',                // رجع بدري
+            ],
+            'indexes' => ['ix_dse_client_pauses' => '(`clientid`, `start_date`)'],
+        ],
     ];
 }
 }
@@ -445,7 +459,7 @@ function dse_studio_default_options()
 
 if (!defined('DSE_STUDIO_SCHEMA_VERSION')) {
 /** نسخة الجداول — زوّدها مع أي جدول جديد */
-    define('DSE_STUDIO_SCHEMA_VERSION', '25');
+    define('DSE_STUDIO_SCHEMA_VERSION', '26');
 }
 
 if (!function_exists('dse_studio_ensure_schema')) {

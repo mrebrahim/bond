@@ -507,12 +507,47 @@ class Dse_kpi_model extends App_Model
     // =================================================================
     // مؤشرات المحتوى ومتابعة العملاء (على مستوى الشركة)
     // =================================================================
+    private $pz = null;
+
+    /** وقفات العملاء (الاستوديو 2.9.0): العميل الواقف مبيتحسبش على حد */
+    private function pauses()
+    {
+        if ($this->pz === null) {
+            $this->pz = [];
+            if ($this->has('dse_client_pauses')) {
+                foreach ($this->rows('SELECT clientid, start_date, end_date FROM ' . $this->tbl('dse_client_pauses')) as $r) {
+                    $this->pz[(int) $r['clientid']][] = $r;
+                }
+            }
+        }
+        return $this->pz;
+    }
+
+    /** العميل كان واقف في أي يوم من الفترة ($all = الفترة كلها)؟ */
+    private function paused($cid, $a, $b = null, $all = false)
+    {
+        $a = substr((string) $a, 0, 10);
+        $b = substr((string) ($b ?: $a), 0, 10);
+        foreach ($this->pauses()[(int) $cid] ?? [] as $r) {
+            $open = $r['end_date'] === null || $r['end_date'] === '';
+            if ($all ? ($r['start_date'] <= $a && ($open || $r['end_date'] >= $b)) : ($r['start_date'] <= $b && ($open || $r['end_date'] >= $a))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private function active_clients($month)
     {
-        [$start, $end] = $this->range($month);
+        [$start, $end, $until] = $this->range($month);
         if (!$this->has('dse_packages')) {
             return [];
         }
+        return array_values(array_filter($this->active_clients_raw($start, $end), function ($c) use ($start, $until) { return !$this->paused($c['clientid'], $start, $until, true); }));
+    }
+
+    private function active_clients_raw($start, $end)
+    {
         return $this->rows('SELECT DISTINCT p.clientid FROM ' . $this->tbl('dse_packages') . " p WHERE p.status IN ('active','pending','expired') AND (p.historic IS NULL OR p.historic = 0)
             AND p.start_date <= ? AND p.end_date >= ?", [$end, $start]);
     }
@@ -532,7 +567,7 @@ class Dse_kpi_model extends App_Model
             }
             $expected = 0;
             for ($d = strtotime($start); $d <= strtotime($until); $d += 86400) {
-                if (isset($slots[(int) date('w', $d)])) {
+                if (isset($slots[(int) date('w', $d)]) && !$this->paused($c['clientid'], date('Y-m-d', $d))) {
                     $expected++;
                 }
             }
@@ -579,6 +614,10 @@ class Dse_kpi_model extends App_Model
         $ok    = 0;
         $items = [];
         $cm    = $this->is_custom($month) ? substr($month, 11, 7) : $month; // الخطط بالشهر العادي
+        $clients = array_values(array_filter($clients, function ($c) use ($cm) { return !$this->paused($c['clientid'], $cm . '-01'); }));
+        if (!$clients) {
+            return $this->result(null, 'مفيش عملاء شغالين');
+        }
         foreach ($clients as $c) {
             $p = $this->row('SELECT p.created_at, (SELECT COUNT(*) FROM ' . $this->tbl('dse_content_items') . ' i WHERE i.plan_id = p.id) AS n FROM ' . $this->tbl('dse_content_plans') . ' p WHERE p.clientid = ? AND p.month = ?', [$c['clientid'], $cm]);
             if ($p && (int) $p['n'] > 0 && $p['created_at'] < $cm . '-01 00:00:00') {
@@ -639,6 +678,9 @@ class Dse_kpi_model extends App_Model
             $b       = date('Y-m-d', min($w + 6 * 86400, strtotime($until)));
             $partial = $w + 6 * 86400 > strtotime($until); // الأسبوع لسه مخلصش ← مبيتحسبش عليه لو مااتابعش
             foreach ($clients as $c) {
+                if ($this->paused($c['clientid'], $a, $b)) {
+                    continue; // كان واقف في الأسبوع ده
+                }
                 $t = $this->touched($sid, $c['clientid'], $a, $b . ' 23:59:59');
                 if ($t) {
                     $hit++;
@@ -691,7 +733,7 @@ class Dse_kpi_model extends App_Model
         $items = [];
         foreach ($rows as $r) {
             $got = in_array($r['status'], ['voice', 'filmed'], true) || in_array($r['outcome'], ['reel_voice', 'reel_film'], true);
-            if (!$got && $r['slot_day'] >= $this->today()) {
+            if ((!$got && $r['slot_day'] >= $this->today()) || $this->paused($r['clientid'], $r['slot_day'])) {
                 continue; // لسه فيه وقت
             }
             $n++;
@@ -737,6 +779,10 @@ class Dse_kpi_model extends App_Model
         if (!$rows) {
             return $this->result(null, 'مفيش تنبيهات');
         }
+        $rows = array_values(array_filter($rows, function ($r) { return !$r['clientid'] || !$this->paused($r['clientid'], $r['created_at']); }));
+        if (!$rows) {
+            return $this->result(null, 'مفيش تنبيهات');
+        }
         $late = [];
         foreach ($rows as $r) {
             if (!$r['handled_at'] || strtotime($r['handled_at']) - strtotime($r['created_at']) > 86400) {
@@ -755,6 +801,10 @@ class Dse_kpi_model extends App_Model
         $ended = $this->rows('SELECT id, clientid, end_date FROM ' . $this->tbl('dse_packages') . " WHERE (historic IS NULL OR historic = 0) AND status <> 'cancelled' AND end_date BETWEEN ? AND ?", [$start, $until]);
         if (!$ended) {
             return $this->result(null, 'مفيش باقات خلصت لسه');
+        }
+        $ended = array_values(array_filter($ended, function ($p) use ($until) { return !$this->paused($p['clientid'], date('Y-m-d', strtotime($p['end_date']) - 7 * 86400), max($until, $p['end_date'])); }));
+        if (!$ended) {
+            return $this->result(null, 'مفيش باقات خلصت (غير العملاء الواقفين)');
         }
         $ok    = 0;
         $items = [];
@@ -1382,6 +1432,9 @@ class Dse_kpi_model extends App_Model
         if ($this->has('dse_slot_rescue') && (isset($w['posts_on_time']) || isset($w['rescue']))) {
             $items = [];
             foreach ($this->rows('SELECT * FROM ' . $this->tbl('dse_slot_rescue') . " WHERE status IN ('open','voice','design') AND slot_day >= ? ORDER BY slot_day", [date('Y-m-d', strtotime($today) - 2 * 86400)]) as $r) {
+                if ($this->paused($r['clientid'], $r['slot_day'])) {
+                    continue;
+                }
                 $co = html_escape($this->company($r['clientid'])) . ' (ريل ' . dse_kpi_day($r['slot_day']) . ')';
                 if (isset($w['rescue']) && $r['status'] === 'open') {
                     $items[] = $co . ': زنّي يصوّر أو يبعت الفويس لحد ' . dse_kpi_day($r['deadline']) . ($r['chased_at'] ? ' — كلّمتيه ✓' : ' — <b>لسه محدش كلّمه</b>');
@@ -1404,6 +1457,9 @@ class Dse_kpi_model extends App_Model
             $items = [];
             foreach ($this->rows('SELECT clientid, message, created_at FROM ' . $this->tbl('dse_alerts') . " WHERE handled_at IS NULL AND created_at <= ?
                 AND alert_key NOT IN ('wa_down','wa_up','rating_missing','rating_ask','plan_review','plan_returned','rescue_script','rescue_design','collect_digest') ORDER BY created_at LIMIT 30", [date('Y-m-d H:i:s', $this->t() - 86400)]) as $r) {
+                if ($r['clientid'] && $this->paused($r['clientid'], $today)) {
+                    continue;
+                }
                 $items[] = ($r['clientid'] ? '<b>' . html_escape($this->company($r['clientid'])) . '</b>: ' : '') . html_escape(mb_substr($r['message'], 0, 90)) . ' <span style="color:#b91c1c">(من ' . $this->days_between($r['created_at'], $today) . ' يوم)</span>';
             }
             if ($items) {
@@ -1415,6 +1471,9 @@ class Dse_kpi_model extends App_Model
             while ((int) date('w', $ws) !== 0) { $ws -= 86400; } // من الأحد
             $items = [];
             foreach ($this->active_clients($this->period_of()) as $c) {
+                if ($this->paused($c['clientid'], date('Y-m-d', $ws), $today)) {
+                    continue;
+                }
                 if (!$this->touched($sid, $c['clientid'], date('Y-m-d', $ws), $today . ' 23:59:59')) {
                     $items[] = $this->company($c['clientid']);
                 }

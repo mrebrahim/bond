@@ -106,6 +106,8 @@ class Dse_studio extends AdminController
         $data['slots']  = $this->dse_studio_model->publish_slots($id);
         $data['runways'] = $this->dse_studio_model->content_runway($id);
         $data['collect'] = $this->dse_studio_model->client_collections($id);
+        $data['paused']  = $this->dse_studio_model->is_paused($id) ?: null;
+        $data['pauses']  = $this->dse_studio_model->client_pauses($id);
         $linked = [];
         foreach ($data['packages'] as $p) {
             $data['balances'][$p['id']]     = $this->dse_studio_model->balance($p['id']);
@@ -133,7 +135,7 @@ class Dse_studio extends AdminController
         if ($this->input->get('status') === 'churn') {
             $status = 'churn';
         }
-        $this->load->view('renewals', ['title' => _l('dse_menu_renewals'), 'status' => $status,
+        $this->load->view('renewals', ['title' => _l('dse_menu_renewals'), 'status' => $status, 'paused' => $this->dse_studio_model->paused_clients(),
             'rows' => $status === 'churn' ? [] : $this->dse_studio_model->renewals($status),
             'churn' => $status === 'churn' ? $this->dse_studio_model->churn_report() : null]);
     }
@@ -840,6 +842,31 @@ class Dse_studio extends AdminController
     }
 
     /** تخصص العميل (دكتور أسنان / نسا وتوليد / … / أخرى) */
+    /** وقف / رجوع العميل — الأدمن بس (علشان محدش يوقف عميل يهرب بيه من الـ KPI) */
+    public function pause_client($clientid)
+    {
+        $m = $this->dse_studio_model;
+        if (!is_admin()) {
+            access_denied('dse_studio');
+        }
+        $msg = null;
+        $this->act('edit', function () use ($m, $clientid, &$msg) {
+            $msg = $m->pause_client($clientid, ['from' => $this->post('from'), 'until' => $this->post('until'), 'reason' => $this->post('reason'), 'note' => $this->post('note')]);
+            return $msg;
+        }, admin_url('dse_studio/client/' . (int) $clientid), null, true);
+    }
+
+    public function resume_client($clientid)
+    {
+        $m = $this->dse_studio_model;
+        if (!is_admin()) {
+            access_denied('dse_studio');
+        }
+        $this->act('edit', function () use ($m, $clientid) {
+            return $m->resume_client($clientid);
+        }, admin_url('dse_studio/client/' . (int) $clientid), null, true);
+    }
+
     public function specialty($clientid)
     {
         $m = $this->dse_studio_model;
