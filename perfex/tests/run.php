@@ -2397,6 +2397,11 @@ test('وقف العميل: مبيتحسبش على الفريق في الـ KPI 
     ok(q('SELECT renewal_status FROM tbldse_clients WHERE clientid = ?', [$c])[0]['renewal_status'] === 'lost', 'مش هيجدد');
     ok($m->is_paused($c) && count($m->paused_clients()) >= 1);
     throws(function () use ($m, $c) { $m->pause_client($c, ['from' => '2030-05-15', 'reason' => 'pause', 'note' => 'x']); }, 'واقف أصلًا');
+    $b = $m->client_board();
+    $row = array_values(array_filter($b['rows'], function ($r) use ($c) { return $r['clientid'] === $c; }))[0];
+    ok($row['paused'] && $row['content']['level'] === 'paused' && $row['renewal']['text'] === '⏸ واقف خالص' && end($b['rows'])['paused'], 'في الصفحة الرئيسية: واقف وتحت خالص');
+    $ix = render('index', ['runway' => [], 'clients' => [], 'packages' => [], 'today' => [], 'alerts' => 0, 'renewals' => 0, 'board' => $b]);
+    ok(strpos($ix, 'resume_client/' . $c) !== false && strpos($ix, 'pause_client/') !== false, 'زرار وقّف / رجع');
     $f = $kp();
     ok(strpos(implode(' ', $f['items']), 'د. واقف') === false, 'بعد الوقف: مبيتحسبش على حد');
     $m->resume_client($c);

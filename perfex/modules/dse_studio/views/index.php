@@ -2,7 +2,7 @@
 <?php init_head(); ?>
 <?php
 $cnt = $board['counts'];
-$lv  = ['red' => ['#fef2f2', '#b91c1c', '🔴'], 'yellow' => ['#fffbeb', '#b45309', '🟡'], 'ok' => ['#f0fdf4', '#15803d', '✅'], 'none' => ['transparent', '#94a3b8', '']];
+$lv  = ['red' => ['#fef2f2', '#b91c1c', '🔴'], 'yellow' => ['#fffbeb', '#b45309', '🟡'], 'ok' => ['#f0fdf4', '#15803d', '✅'], 'none' => ['transparent', '#94a3b8', ''], 'paused' => ['#f1f5f9', '#64748b', '']];
 $cell = function ($c) use ($lv) {
     $l = $lv[$c['level']];
     return '<span class="dse-pill" style="background:' . $l[0] . ';color:' . $l[1] . '">' . ($l[2] ? $l[2] . ' ' : '') . html_escape($c['text']) . '</span>';
@@ -74,7 +74,7 @@ $cell = function ($c) use ($lv) {
         <?php foreach ($board['rows'] as $r) { $u = admin_url('dse_studio/client/' . $r['clientid']); ?>
           <tr data-content="<?= in_array($r['content']['level'], ['red', 'yellow'], true) ? 1 : 0; ?>" data-money="<?= in_array($r['money']['level'], ['red', 'yellow'], true) ? 1 : 0; ?>"
               data-renewal="<?= in_array($r['renewal']['level'], ['red', 'yellow'], true) ? 1 : 0; ?>" data-ok="<?= $r['all_ok'] ? 1 : 0; ?>">
-            <td><a href="<?= $u; ?>" style="font-weight:600"><?= html_escape($r['company']); ?></a><?= $r['group'] ? '' : ' <span class="small text-muted" title="مالوش جروب واتساب">⚠️</span>'; ?></td>
+            <td<?= !empty($r['paused']) ? ' style="opacity:.6"' : ''; ?>><a href="<?= $u; ?>" style="font-weight:600"><?= html_escape($r['company']); ?></a><?= $r['group'] ? '' : ' <span class="small text-muted" title="مالوش جروب واتساب">⚠️</span>'; ?></td>
             <td data-l="🎬 المحتوى"><?= $cell($r['content']); ?></td>
             <td data-l="💰 الفلوس"><?= $cell($r['money']); ?></td>
             <td data-l="🔄 الباقة"><?= $cell($r['renewal']); ?></td>
@@ -85,6 +85,19 @@ $cell = function ($c) use ($lv) {
                 <?= form_open(admin_url('dse_studio/renewal_message/' . $r['clientid'] . '?back=home'), ['style' => 'display:inline', 'onsubmit' => "return confirm('تبعت طلب التجديد لجروب " . html_escape(addslashes($r['company'])) . "؟')"]); ?><button class="btn btn-default btn-xs">🔄 ابعت طلب تجديد</button><?= form_close(); ?>
               <?php } ?>
               <a class="btn btn-default btn-xs" href="<?= $u; ?>">افتح</a>
+              <?php if (is_admin()) { if (!empty($r['paused'])) { ?>
+                <?= form_open(admin_url('dse_studio/resume_client/' . $r['clientid'] . '?back=home'), ['style' => 'display:inline', 'onsubmit' => "return confirm('" . html_escape(addslashes($r['company'])) . " يرجع يتحسب من النهارده؟')"]); ?><button class="btn btn-success btn-xs">▶️ رجع</button><?= form_close(); ?>
+              <?php } else { ?>
+                <details class="dse-pause" style="display:inline-block;vertical-align:top"><summary class="btn btn-default btn-xs" title="وقف العميل — مبيتحسبش على الفريق">⏸ وقّف</summary>
+                  <?= form_open(admin_url('dse_studio/pause_client/' . $r['clientid'] . '?back=home'), ['style' => 'background:#fff;border:1px solid #e5e7eb;border-radius:8px;padding:8px;margin-top:4px;min-width:260px;white-space:normal;text-align:right']); ?>
+                    <div class="small">من <input type="date" name="from" value="<?= date('Y-m-d'); ?>" class="form-control input-sm" required></div>
+                    <div class="small mtop5">لحد (فاضي = خالص، مش هيكمل) <input type="date" name="until" class="form-control input-sm"></div>
+                    <select name="reason" class="form-control input-sm mtop5" required><option value="">— السبب —</option><?php foreach (dse_churn_reasons() as $k => $cr) { ?><option value="<?= $k; ?>"><?= html_escape($cr[0]); ?></option><?php } ?></select>
+                    <input name="note" class="form-control input-sm mtop5" required placeholder="حصل إيه">
+                    <button class="btn btn-warning btn-xs mtop5">⏸ وقّف</button>
+                  <?= form_close(); ?>
+                </details>
+              <?php } } ?>
             </td>
           </tr>
         <?php } ?>

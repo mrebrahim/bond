@@ -4660,6 +4660,16 @@ class Dse_studio_model extends App_Model
                 $rows[$x['clientid']]['content'] = $c;
             }
         }
+        // العملاء الواقفين: مفيش محتوى ولا تجديد مطلوب (الفلوس بس) ← تحت خالص
+        foreach ($rows as $cid => &$r) {
+            $r['paused'] = $this->is_paused($cid) ?: null;
+            if ($r['paused']) {
+                $t = $r['paused']['end_date'] ? '⏸ واقف لحد ' . dse_day($r['paused']['end_date']) : '⏸ واقف خالص';
+                $r['content'] = ['level' => 'paused', 'text' => $t];
+                $r['renewal'] = ['level' => 'paused', 'text' => $t];
+            }
+        }
+        unset($r);
         // ترتيب: الأحمر الأكتر فوق ← الأصفر ← الاسم
         $out = array_values($rows);
         foreach ($out as &$r) {
@@ -4669,8 +4679,8 @@ class Dse_studio_model extends App_Model
                 $red += $r[$k]['level'] === 'red' ? 1 : 0;
                 $yel += $r[$k]['level'] === 'yellow' ? 1 : 0;
             }
-            $r['score'] = $red * 10 + $yel;
-            $r['all_ok'] = $red + $yel === 0;
+            $r['score'] = $r['paused'] ? -1 : $red * 10 + $yel;
+            $r['all_ok'] = $red + $yel === 0 && !$r['paused'];
         }
         unset($r);
         usort($out, function ($a, $b) { return [$b['score'], $a['company']] <=> [$a['score'], $b['company']]; });

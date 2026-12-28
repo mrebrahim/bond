@@ -853,7 +853,7 @@ class Dse_studio extends AdminController
         $this->act('edit', function () use ($m, $clientid, &$msg) {
             $msg = $m->pause_client($clientid, ['from' => $this->post('from'), 'until' => $this->post('until'), 'reason' => $this->post('reason'), 'note' => $this->post('note')]);
             return $msg;
-        }, admin_url('dse_studio/client/' . (int) $clientid), null, true);
+        }, $this->input->get('back') === 'home' ? admin_url('dse_studio') : admin_url('dse_studio/client/' . (int) $clientid), null, true);
     }
 
     public function resume_client($clientid)
@@ -864,7 +864,7 @@ class Dse_studio extends AdminController
         }
         $this->act('edit', function () use ($m, $clientid) {
             return $m->resume_client($clientid);
-        }, admin_url('dse_studio/client/' . (int) $clientid), null, true);
+        }, $this->input->get('back') === 'home' ? admin_url('dse_studio') : admin_url('dse_studio/client/' . (int) $clientid), null, true);
     }
 
     public function specialty($clientid)
