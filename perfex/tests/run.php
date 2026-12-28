@@ -2260,12 +2260,22 @@ test('متابعة التحصيل: ملخص لمارينا (إيميل + جرس 
     $at = function ($cairo) use ($m) { $m->fixed_time = (new DateTime($cairo, new DateTimeZone('Africa/Cairo')))->getTimestamp(); };
     $mine = function () use ($m, $inv) { return array_values(array_filter($m->collections(true), function ($x) use ($inv) { return (int) $x['id'] === $inv; })); };
     $picked = function ($r) use ($inv) { return $r && in_array($inv, array_map('intval', array_column($r['items'], 'id')), true); };
+    // اللي مايدخلش: عميل مالوش باقة · فاتورة قديمة مش على باقة لعميل شغال
+    $db->insert('tblclients', ['company' => 'عميل قديم']); $old = $db->insert_id();
+    $db->insert('tblinvoices', ['clientid' => $old, 'total' => 900, 'status' => 4, 'number' => 11, 'date' => '2028-12-20', 'duedate' => '2029-01-01']); $oi = $db->insert_id();
+    $db->insert('tblinvoices', ['clientid' => $c, 'total' => 500, 'status' => 4, 'number' => 12, 'date' => '2028-06-01', 'duedate' => '2028-06-10']); $oi2 = $db->insert_id();
+    $db->insert('tblinvoices', ['clientid' => $c, 'total' => 700, 'status' => 1, 'number' => 13, 'date' => '2029-01-20', 'duedate' => '2029-02-03']); $ni = $db->insert_id();
     $at('2029-02-04 08:30'); // الأحد قبل 9
     ok($m->run_collections() === null, 'قبل الساعة 9 مفيش');
     $at('2029-02-04 12:00');
     $n0 = count($sent);
     $r = $m->run_collections();
     ok($picked($r), 'قبل الاستحقاق بيوم ← بيفكّر');
+    $ids = array_map('intval', array_column($r['items'], 'id'));
+    ok(!in_array($oi, $ids, true) && !in_array($oi2, $ids, true) && in_array($ni, $ids, true), 'عملاء الباقات الشغالين بس · والقديم مش على باقة مبيدخلش');
+    throws(function () use ($m, $ni) { $m->collect_action($ni, 'ignore'); }, 'ليه');
+    $m->collect_action($ni, 'ignore', ['note' => 'اتلغت']);
+    ok(!in_array($ni, array_map('intval', array_column($m->collections(true), 'id')), true), 'مش هتتحصل ← اتشالت');
     ok(strpos($r['text'], 'فاتورة INV-000321') !== false && strpos($r['text'], '6,000 ج.م') !== false && strpos($r['text'], 'باقة Growth') !== false, $r['text']);
     ok(($r['wa']['201280738413'] ?? '') === 'sent' && count($sent) === $n0 + 1 && $sent[$n0]['number'] === '201280738413', 'واتساب لرقم مارينا');
     $a = q('SELECT * FROM tbldse_alerts WHERE id = ?', [$r['alert']])[0];

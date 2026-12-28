@@ -1927,8 +1927,26 @@ class Dse_studio_model extends App_Model
         $before = max(0, (int) $this->opt('dse_collect_before_days', 2));
         $out    = [];
         $hasdue = $this->db->field_exists('duedate', $this->tbl('invoices'));
-        foreach ($this->rows('SELECT i.id, i.clientid, i.prefix, i.number, i.total, i.status, ' . ($hasdue ? 'COALESCE(i.duedate, i.date)' : 'i.date') . ' AS due, ' . $this->name_sql('c') . ' AS company
+        // عملاء بوند الشغالين بس: باقة شغالة / مستنية دفع / خلصت من أقل من شهر (الباقات والتسويق)
+        $recent = date('Y-m-d', strtotime($today . ' -30 days'));
+        $live   = [];
+        foreach ($this->rows('SELECT DISTINCT clientid FROM ' . $this->tbl('dse_packages') . " WHERE historic = 0 AND (status IN ('pending','active') OR (status = 'expired' AND end_date >= ?))", [$recent]) as $r) {
+            $live[(int) $r['clientid']] = true;
+        }
+        // فواتير الباقات (المربوطة بباقة مش ملغية) + أي فاتورة تانية للعميل الشغال من آخر dse_collect_max_age يوم — القديم مبيتحصلش
+        $pkginv = [];
+        foreach ($this->rows('SELECT x.invoice_id FROM ' . $this->tbl('dse_package_invoices') . ' x JOIN ' . $this->tbl('dse_packages') . " p ON p.id = x.package_id WHERE p.status <> 'cancelled' AND p.historic = 0 AND (p.status IN ('pending','active') OR p.end_date >= ?)", [$recent]) as $r) {
+            $pkginv[(int) $r['invoice_id']] = true;
+        }
+        $since = date('Y-m-d', strtotime($today . ' -' . max(7, (int) $this->opt('dse_collect_max_age', 60)) . ' days'));
+        foreach ($this->rows('SELECT i.id, i.clientid, i.prefix, i.number, i.total, i.status, i.date AS inv_date, ' . ($hasdue ? 'COALESCE(i.duedate, i.date)' : 'i.date') . ' AS due, ' . $this->name_sql('c') . ' AS company
               FROM ' . $this->tbl('invoices') . ' i JOIN ' . $this->tbl('clients') . ' c ON c.userid = i.clientid WHERE i.status IN (1,3,4) ORDER BY due, i.id') as $i) {
+            if (!isset($live[(int) $i['clientid']]) || (!isset($pkginv[(int) $i['id']]) && substr((string) $i['inv_date'], 0, 10) < $since)) {
+                continue;
+            }
+            if ($this->row('SELECT id FROM ' . $this->tbl('dse_collect') . ' WHERE invoice_id = ? AND ignored = 1', [(int) $i['id']])) {
+                continue; // اتشالت من المتابعة (مش هتتحصل)
+            }
             $left = round((float) $i['total'] - $this->invoice_paid_amount($i['id']), 2);
             if ($left <= 0.5 || !$i['due']) {
                 continue;
@@ -2014,8 +2032,13 @@ class Dse_studio_model extends App_Model
         }
         $total = array_sum(array_column($pick, 'left'));
         $lines = [];
+        $cap   = 20; // الواتساب ميبقاش رسالة طويلة — الباقي في الصفحة
         foreach ($pick as $n => $x) {
-            $lines[] = ($n + 1) . ') ' . $this->collect_line($x);
+            if ($n < $cap) {
+                $lines[] = ($n + 1) . ') ' . $this->collect_line($x);
+            } elseif ($n === $cap) {
+                $lines[] = '… و' . (count($pick) - $cap) . ' فاتورة كمان في صفحة التحصيل';
+            }
             $row = ['last_notified_at' => $this->now(), 'notify_count' => (int) ($x['state']['notify_count'] ?? 0) + 1];
             if ($x['state']) {
                 $this->db->update($this->tbl('dse_collect'), $row, ['invoice_id' => (int) $x['id']]);
@@ -2111,6 +2134,12 @@ class Dse_studio_model extends App_Model
                 }
                 $set($contact + ['snooze_until' => $until, 'snooze_note' => mb_substr($note, 0, 255), 'snoozed_by' => $this->staff_id(), 'snoozed_at' => $this->now(), 'last_contact_note' => 'مد لحد ' . dse_day($until) . ': ' . mb_substr($note, 0, 200)]);
                 return '⏰ اتسجل — مش هفكّرك بالفاتورة دي لحد ' . dse_day($until) . '، ويومها هفكّرك تكلّميه';
+            case 'ignore':
+                if ($note === '') {
+                    throw new Exception('اكتب ليه مش هتتحصل');
+                }
+                $set(['ignored' => 1, 'last_contact_note' => 'اتشالت من المتابعة: ' . mb_substr($note, 0, 200), 'last_contact_at' => $this->now(), 'last_contact_by' => $this->staff_id()]);
+                return 'الفاتورة اتشالت من متابعة التحصيل';
             case 'unsnooze':
                 $set(['snooze_until' => null, 'snooze_note' => null]);
                 return 'المد اتشال — الفاتورة رجعت للمتابعة';
@@ -4098,6 +4127,7 @@ class Dse_studio_model extends App_Model
             dse_studio_add_missing_columns(['dse_clients' => ['specialty', 'specialty_other']]); // 1.9.5
             dse_studio_add_missing_columns(['dse_packages' => ['promise_date', 'promise_target', 'promise_note', 'promise_inst_id']]); // 2.6.0 وعد الدفع
             dse_studio_add_missing_columns(['dse_posts' => ['source']]); // 2.7.0 إنقاذ الميعاد
+            dse_studio_add_missing_columns(['dse_collect' => ['ignored']]); // 2.7.1
             dse_studio_add_missing_columns(['dse_posts' => ['shooter_id', 'editor_id', 'rate_token']]); // 2.0.0 KPI
             dse_studio_add_missing_columns(['dse_content_plans' => ['review_status', 'due_date', 'requested_at', 'request_reason', 'submitted_at', 'reviewed_at', 'reviewed_by', 'review_note', 'task_id']]); // 2.2.0
             $CI = &get_instance();

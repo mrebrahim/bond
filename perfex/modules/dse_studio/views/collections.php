@@ -5,7 +5,7 @@
     <div class="panel_s"><div class="panel-body">
       <h4 class="tw-font-semibold">💵 متابعة التحصيل</h4>
       <p class="text-muted">
-        الفواتير اللي عليها فلوس. بيوصلك ملخص <b>إيميل + جرس + واتساب</b> بالفواتير اللي ميعاد استحقاقها قرّب أو عدّى، ولو ماتدفعتش بيفكّرك تاني بعد
+        فواتير عملاء بوند الشغالين بس (باقة شغالة أو مستنية دفع أو خلصت من أقل من شهر): فواتير الباقات، وأي فاتورة تانية ليهم من آخر <?= (int) (get_option('dse_collect_max_age') ?: 60); ?> يوم. بيوصلك ملخص <b>إيميل + جرس + واتساب</b> بالفواتير اللي ميعاد استحقاقها قرّب أو عدّى، ولو ماتدفعتش بيفكّرك تاني بعد
         <?= (int) (get_option('dse_collect_gap_days') !== '' ? get_option('dse_collect_gap_days') : 2); ?> يوم شغل. الإرسال من <?= html_escape(get_option('dse_collect_hours') ?: '9-17'); ?> بتوقيت القاهرة، والجمعة والسبت أجازة.
         لو العميل طلب يأجّل، سجّلي <b>مد</b> لحد <?= (int) (get_option('dse_collect_max_snooze') ?: 7); ?> أيام، وأول ما ميعاده ييجي هفكّرك.
       </p>
@@ -54,6 +54,12 @@
                   <input type="date" name="until" class="form-control input-sm" required min="<?= date('Y-m-d', strtotime($today . ' +1 day')); ?>" max="<?= date('Y-m-d', strtotime($today . ' +' . (is_admin() ? 30 : (int) (get_option('dse_collect_max_snooze') ?: 7)) . ' days')); ?>" value="<?= date('Y-m-d', strtotime($today . ' +7 days')); ?>">
                   <input name="note" class="form-control input-sm" style="min-width:200px" placeholder="اتفقتوا على إيه؟" required>
                   <button class="btn btn-warning btn-xs">سجّل المد</button>
+                <?= form_close(); ?>
+              </details>
+              <details class="inline-block"><summary class="small text-muted">مش هتتحصل</summary>
+                <?= form_open(admin_url('dse_studio/collect/' . (int) $x['id'] . '/ignore'), ['class' => 'form-inline mtop5']); ?>
+                  <input name="note" class="form-control input-sm" placeholder="ليه؟ (فاتورة قديمة / اتلغت / عميل مشي …)" required>
+                  <button class="btn btn-danger btn-xs">شيلها من المتابعة</button>
                 <?= form_close(); ?>
               </details>
               <?php if (!empty($st['snooze_until'])) { ?>
