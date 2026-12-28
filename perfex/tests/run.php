@@ -1358,7 +1358,7 @@ test('النص الأصلي زي ما كان · التعديل بيمشي على
     $h = render('messages', ['list' => $list]);
     restore_error_handler();
     file_put_contents(sys_get_temp_dir() . '/dse_messages.html', $h);
-    ok(substr_count($h, '<textarea name="body"') === 12 && strpos($h, 'تم حجز') !== false && strpos($h, 'DSE_SAMPLE') !== false && strpos($h, '{client_name}') !== false);
+    ok(substr_count($h, '<textarea name="body"') === 13 && strpos($h, 'تم حجز') !== false && strpos($h, 'DSE_SAMPLE') !== false && strpos($h, '{client_name}') !== false);
 });
 
 echo "\nصحة الواتساب:\n";
@@ -2309,6 +2309,68 @@ test('متابعة التحصيل: ملخص لمارينا (إيميل + جرس 
     // اتدفعت ← خرجت من المتابعة
     $db->insert('tblinvoicepaymentrecords', ['invoiceid' => $inv, 'amount' => 6000]);
     ok(!$mine(), 'اتدفعت');
+    $OPTIONS['dse_wa_enabled'] = $keep[0]; $OPTIONS['dse_kpi_roles'] = $keep[1];
+    $m->fixed_time = strtotime('2026-11-02 10:00:00');
+});
+
+test('التجديد التلقائي: آخر يوم في الباقة ← باقة جديدة + فاتورة استحقاقها أول يوم فيها ← للعميل (واتساب) + التحصيل + تنبيه لمارينا · مرة واحدة · "مش هيجدد" ومفيش أثر رجعي · إلغاء الجديدة بيلغي فاتورتها', function () use ($m, $db) {
+    global $OPTIONS;
+    $keep = [$OPTIONS['dse_wa_enabled'] ?? null, $OPTIONS['dse_kpi_roles'] ?? null];
+    update_option('dse_wa_enabled', '1');
+    $OPTIONS['dse_kpi_roles'] = json_encode(['16' => 'account']);
+    unset($OPTIONS['dse_autorenew_since'], $OPTIONS['dse_autorenew_last_run']);
+    if (!$db->field_exists('duedate', 'tblinvoices')) { $db->pdo->exec('ALTER TABLE tblinvoices ADD COLUMN duedate TEXT'); }
+    $at = function ($cairo) use ($m) { $m->fixed_time = (new DateTime($cairo, new DateTimeZone('Africa/Cairo')))->getTimestamp(); };
+    $mk = function ($name, $start, $days) use ($m, $db, $at) {
+        $db->insert('tblclients', ['company' => $name]); $c = $db->insert_id();
+        $m->save_client_wa($c, ['wa_group_jid' => '1203630000' . $c . '@g.us']);
+        $at($start . ' 10:00');
+        $p = $m->create_package($c, 'Growth', 6000, $start, $days, ['reel' => 6, 'design' => 3]);
+        $m->record_payment($p, 6000, $start);
+        return [$c, $p];
+    };
+    [$c, $p]   = $mk('د. هاني', '2029-03-01', 29);   // بتخلص الخميس 29/03
+    [$c2, $p2] = $mk('د. لمياء', '2029-03-01', 29);  // "مش هيجدد"
+    $m->set_renewal_status($c2, 'lost');
+    $at('2029-03-28 10:00');
+    ok($m->auto_renew() === [], 'لسه فاضل يوم'); // أول تشغيل ← من النهارده وبس
+    ok(get_option('dse_autorenew_since') === '2029-03-28');
+    [$c3, $p3] = $mk('د. قديم', '2029-02-01', 20); // خلصت قبل ما الميزة تشتغل ← مفيش أثر رجعي
+    $at('2029-03-29 08:00');
+    ok($m->auto_renew() === [], 'قبل 9 الصبح');
+    $at('2029-03-29 10:00');
+    $r = $m->auto_renew();
+    ok(count($r) === 1, json_encode($r));
+    $np = $m->package($r[0]['package']);
+    ok((int) $np['clientid'] === $c && $np['status'] === 'pending' && $np['start_date'] === '2029-03-30' && $np['end_date'] === '2029-04-27' && (float) $np['price'] === 6000.0, json_encode($np));
+    $inv = q('SELECT * FROM tblinvoices WHERE id = ?', [$r[0]['invoice']])[0];
+    ok((float) $inv['total'] === 6000.0 && (int) $inv['status'] === 1 && $inv['duedate'] === '2029-03-30' && (int) $inv['clientid'] === $c);
+    ok(q('SELECT 1 FROM tbldse_package_invoices WHERE package_id = ? AND invoice_id = ?', [$np['id'], $inv['id']]), 'الفاتورة مربوطة بالباقة الجديدة');
+    $ob = q("SELECT body FROM tbldse_wa_outbox WHERE clientid = ? AND msg_key = 'renewal_invoice'", [$c]);
+    ok($ob && strpos($ob[0]['body'], 'Growth') !== false && strpos($ob[0]['body'], '6,000 ج.م') !== false && strpos($ob[0]['body'], '30/03') !== false && strpos($ob[0]['body'], '27/04') !== false, $ob[0]['body'] ?? '');
+    $a = q('SELECT * FROM tbldse_alerts WHERE id = ?', [$r[0]['alert']])[0];
+    ok($a['alert_key'] === 'renewal_invoice' && $a['handled_at'] && strpos($a['message'], 'اتجددت لوحدها') !== false && strpos($a['message'], 'واتساب الجروب') !== false, $a['message']);
+    $cc = $m->client_collections($c);
+    ok(count($cc) === 1 && (int) $cc[0]['id'] === (int) $inv['id'] && $cc[0]['on_package'] && $cc[0]['package']['name'] === 'Growth' && !$cc[0]['dup'], json_encode($cc));
+    ok(!$m->client_collections($c2) && !$m->client_collections($c3));
+    ok(!q("SELECT 1 FROM tbldse_packages WHERE clientid IN (?, ?) AND status = 'pending'", [$c2, $c3]), '"مش هيجدد" والقديم مبيتجددوش');
+    ok($m->auto_renew(true) === [], 'مرة واحدة بس');
+    // الدفع ← الباقة الجديدة بتتفعل والفاتورة بتخرج من التحصيل
+    $at('2029-03-30 11:00');
+    $m->record_payment($np['id'], 6000, '2029-03-30');
+    ok($m->package($np['id'])['status'] === 'active' && !$m->client_collections($c));
+    // اللي بعدها: العميل مش هيكمل ← إلغاء الباقة الجديدة بيلغي فاتورتها (مش بيمسحها) ومبيتجددش تاني
+    $at('2029-04-27 10:00');
+    $r2 = $m->auto_renew(true);
+    ok(count($r2) === 1 && $m->package($r2[0]['package'])['start_date'] === '2029-04-28');
+    $m->cancel_package($r2[0]['package'], 'mistake');
+    ok((int) q('SELECT status FROM tblinvoices WHERE id = ?', [$r2[0]['invoice']])[0]['status'] === 5 && !$m->client_collections($c), 'الفاتورة "ملغية" وخرجت من التحصيل');
+    $at('2029-04-29 10:00');
+    ok($m->auto_renew(true) === [], 'التجديد اتلغى ← مبيتعملش تاني');
+    // فاتورة إيدوي مكررة لفاتورة مدفوعة ← تحذير
+    $db->insert('tblinvoices', ['clientid' => $c, 'total' => 6000, 'status' => 1, 'number' => 9001, 'date' => '2029-03-30', 'duedate' => '2029-04-29']);
+    $cc = $m->client_collections($c);
+    ok(count($cc) === 1 && $cc[0]['dup'], json_encode($cc));
     $OPTIONS['dse_wa_enabled'] = $keep[0]; $OPTIONS['dse_kpi_roles'] = $keep[1];
     $m->fixed_time = strtotime('2026-11-02 10:00:00');
 });

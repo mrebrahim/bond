@@ -40,6 +40,25 @@ $closed_pkgs = array_values(array_filter($packages, function ($p) { return !in_a
         <?= form_close(); ?>
       </div>
 
+      <?php if (!empty($collect)) { $cl = array_sum(array_column($collect, 'left')); ?>
+      <!-- ===== فواتير محتاجة تتحصل ===== -->
+      <div class="col-md-12">
+        <div class="alert alert-warning" style="margin-bottom:10px">
+          <b>💵 محتاج يتحصل <?= dse_money($cl); ?></b> — <?= count($collect); ?> فاتورة
+          <a class="pull-left small" href="<?= admin_url('dse_studio/collections'); ?>">متابعة التحصيل ←</a>
+          <?php foreach ($collect as $x) { ?>
+            <div class="small mtop5">
+              <a href="<?= admin_url('invoices/list_invoices/' . (int) $x['id']); ?>"><?= html_escape($x['code']); ?></a> · الباقي <b><?= dse_money($x['left']); ?></b> ·
+              <?= $x['late'] > 0 ? '<span class="text-danger">متأخرة ' . (int) $x['late'] . ' يوم</span>' : ($x['late'] === 0 ? 'استحقاقها النهارده' : 'استحقاقها ' . dse_day($x['due'])); ?>
+              <?= $x['package'] ? ' · باقة ' . html_escape($x['package']['name']) . ' (' . dse_day($x['package']['start_date']) . ' ← ' . dse_day($x['package']['end_date']) . ')' : ''; ?>
+              <?= !empty($x['state']['snooze_until']) && $x['snoozed'] ? ' · ⏰ مد لحد ' . dse_day($x['state']['snooze_until']) : ''; ?>
+              <?= !empty($x['dup']) ? ' · <span class="text-danger">⚠️ شكلها مكررة مع ' . html_escape($x['dup']) . '</span>' : ''; ?>
+            </div>
+          <?php } ?>
+        </div>
+      </div>
+      <?php } ?>
+
       <!-- ===== بطاقة العميل: الأرقام اللي بتدور عليها في ثانية ===== -->
       <div class="col-md-12">
         <div class="panel_s"><div class="panel-body dse-card">

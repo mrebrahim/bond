@@ -59,6 +59,15 @@
             </div>
             <p class="small text-muted">الجمعة والسبت أجازة (من إعداد الأجازة في الـ KPI). الواتساب بيتبعت من رقم السيستم لرقم الموظف نفسه.</p>
 
+            <h5 class="bold mtop20">🔄 التجديد التلقائي</h5>
+            <div class="row">
+              <div class="col-xs-6 col-sm-3 form-group"><label>شغال؟</label><select name="dse_autorenew_enabled" class="form-control"><option value="1" <?= $o('dse_autorenew_enabled') !== '0' ? 'selected' : ''; ?>>أيوه</option><option value="0" <?= $o('dse_autorenew_enabled') === '0' ? 'selected' : ''; ?>>لأ</option></select></div>
+              <div class="col-xs-6 col-sm-3 form-group"><label>يتجدد قبل النهاية بكام يوم</label><input type="number" min="0" max="14" name="dse_autorenew_before_days" value="<?= $o('dse_autorenew_before_days') !== '' ? $o('dse_autorenew_before_days') : 0; ?>" class="form-control"></div>
+              <div class="col-xs-6 col-sm-3 form-group"><label>الفاتورة بالإيميل للعميل</label><select name="dse_autorenew_email" class="form-control"><option value="1" <?= $o('dse_autorenew_email') !== '0' ? 'selected' : ''; ?>>أيوه</option><option value="0" <?= $o('dse_autorenew_email') === '0' ? 'selected' : ''; ?>>لأ</option></select></div>
+              <div class="col-xs-6 col-sm-3 form-group"><label>رسالة لجروب الواتساب</label><select name="dse_autorenew_wa" class="form-control"><option value="1" <?= $o('dse_autorenew_wa') !== '0' ? 'selected' : ''; ?>>أيوه</option><option value="0" <?= $o('dse_autorenew_wa') === '0' ? 'selected' : ''; ?>>لأ</option></select></div>
+            </div>
+            <p class="small text-muted">آخر يوم في الباقة: باقة جديدة بنفس الرصيد والسعر (بتبدأ اليوم اللي بعدها) + فاتورة استحقاقها أول يوم فيها، بتتبعت للعميل وتنزل في متابعة التحصيل. الباقة الجديدة بتتفعل لما الدفعة تتسجل. مبيجددش للي عليه "مش هيجدد" في صفحة التجديد. لو العميل مش هيكمل: الغي الباقة الجديدة والفاتورة بتتلغي معاها.</p>
+
             <h5 class="bold mtop20">🆘 إنقاذ ميعاد الريل</h5>
             <div class="row">
               <div class="col-xs-6 col-sm-3 form-group"><label>يبدأ قبل الميعاد بكام يوم</label><input type="number" min="1" max="7" name="dse_rescue_days" value="<?= $o('dse_rescue_days') ?: 3; ?>" class="form-control"></div>

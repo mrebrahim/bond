@@ -105,6 +105,7 @@ class Dse_studio extends AdminController
         $data['data_counts'] = $this->dse_studio_model->client_data_counts($id);
         $data['slots']  = $this->dse_studio_model->publish_slots($id);
         $data['runways'] = $this->dse_studio_model->content_runway($id);
+        $data['collect'] = $this->dse_studio_model->client_collections($id);
         $linked = [];
         foreach ($data['packages'] as $p) {
             $data['balances'][$p['id']]     = $this->dse_studio_model->balance($p['id']);

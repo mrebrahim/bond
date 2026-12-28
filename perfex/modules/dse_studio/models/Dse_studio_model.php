@@ -686,6 +686,12 @@ class Dse_studio_model extends App_Model
             throw new Exception('فيه جلسات محجوزة على الباقة — الغيها الأول');
         }
         $this->db->update($this->tbl('dse_packages'), ['status' => 'cancelled'], ['id' => $p['id']]);
+        // فواتير الباقة اللي اتعملت من الاستوديو ومفيش عليها ولا جنيه ← "ملغية" في Perfex (مش بتتمسح) علشان متفضلش في التحصيل
+        foreach ($this->package_invoices($p['id']) as $i) {
+            if ((int) $i['status'] !== 5 && (float) $i['paid'] < 0.01 && !$this->row('SELECT id FROM ' . $this->tbl('dse_package_invoices') . ' WHERE invoice_id = ? AND package_id <> ?', [(int) $i['invoice_id'], $p['id']])) {
+                $this->db->update($this->tbl('invoices'), ['status' => 5], ['id' => (int) $i['invoice_id']]);
+            }
+        }
         if ($reason && $reason !== 'mistake' && isset(dse_churn_reasons()[$reason])) {
             $this->log_churn($p['clientid'], 'cancel', $reason, $note, $p['id'], (float) $p['price']);
         }
@@ -1939,9 +1945,17 @@ class Dse_studio_model extends App_Model
             $pkginv[(int) $r['invoice_id']] = true;
         }
         $since = date('Y-m-d', strtotime($today . ' -' . max(7, (int) $this->opt('dse_collect_max_age', 60)) . ' days'));
+        $dead  = []; // فواتير باقات اتلغت
+        foreach ($this->rows('SELECT x.invoice_id FROM ' . $this->tbl('dse_package_invoices') . ' x JOIN ' . $this->tbl('dse_packages') . " p ON p.id = x.package_id WHERE p.status = 'cancelled'") as $r) {
+            $dead[(int) $r['invoice_id']] = true;
+        }
+        $paid = []; // الفواتير المدفوعة لكل عميل ← "شكلها مكررة"
+        foreach ($this->rows('SELECT id, clientid, prefix, number, total, date FROM ' . $this->tbl('invoices') . ' WHERE status = 2 AND date >= ?', [date('Y-m-d', strtotime($since . ' -15 days'))]) as $r) {
+            $paid[(int) $r['clientid']][] = $r;
+        }
         foreach ($this->rows('SELECT i.id, i.clientid, i.prefix, i.number, i.total, i.status, i.date AS inv_date, ' . ($hasdue ? 'COALESCE(i.duedate, i.date)' : 'i.date') . ' AS due, ' . $this->name_sql('c') . ' AS company
               FROM ' . $this->tbl('invoices') . ' i JOIN ' . $this->tbl('clients') . ' c ON c.userid = i.clientid WHERE i.status IN (1,3,4) ORDER BY due, i.id') as $i) {
-            if (!isset($live[(int) $i['clientid']]) || (!isset($pkginv[(int) $i['id']]) && substr((string) $i['inv_date'], 0, 10) < $since)) {
+            if (!isset($live[(int) $i['clientid']]) || (isset($dead[(int) $i['id']]) && !isset($pkginv[(int) $i['id']])) || (!isset($pkginv[(int) $i['id']]) && substr((string) $i['inv_date'], 0, 10) < $since)) {
                 continue;
             }
             if ($this->row('SELECT id FROM ' . $this->tbl('dse_collect') . ' WHERE invoice_id = ? AND ignored = 1', [(int) $i['id']])) {
@@ -1959,7 +1973,17 @@ class Dse_studio_model extends App_Model
             $pk  = $this->row('SELECT p.name, p.start_date, p.end_date FROM ' . $this->tbl('dse_package_invoices') . ' x JOIN ' . $this->tbl('dse_packages') . ' p ON p.id = x.package_id WHERE x.invoice_id = ? LIMIT 1', [(int) $i['id']]);
             $late = (int) round((strtotime($today) - strtotime($due)) / 86400);
             $snz  = $st['snooze_until'] ?? null;
+            $dup  = null;
+            if (!isset($pkginv[(int) $i['id']])) { // مش على باقة: فيه فاتورة مدفوعة بنفس المبلغ قريبة منها؟
+                foreach ($paid[(int) $i['clientid']] ?? [] as $q) {
+                    if (abs((float) $q['total'] - (float) $i['total']) < 0.5 && abs(strtotime($q['date']) - strtotime(substr((string) $i['inv_date'], 0, 10))) <= 15 * 86400) {
+                        $dup = trim(($q['prefix'] ?? '') . str_pad((string) $q['number'], 6, '0', STR_PAD_LEFT));
+                        break;
+                    }
+                }
+            }
             $out[] = $i + [
+                'dup' => $dup, 'on_package' => isset($pkginv[(int) $i['id']]),
                 'left' => $left, 'due' => $due, 'late' => $late, 'state' => $st, 'package' => $pk ?: null,
                 'code' => trim(($i['prefix'] ?? '') . str_pad((string) $i['number'], 6, '0', STR_PAD_LEFT)),
                 'snoozed' => $snz && $snz > $today, 'snooze_due' => $snz && $snz <= $today,
@@ -1967,6 +1991,108 @@ class Dse_studio_model extends App_Model
             $out[count($out) - 1]['msg'] = $this->collect_client_text($out[count($out) - 1]);
         }
         return $out;
+    }
+
+    /** فواتير العميل اللي محتاجة تتحصل (لصفحة العميل) */
+    public function client_collections($clientid)
+    {
+        return array_values(array_filter($this->collections(true), function ($x) use ($clientid) { return (int) $x['clientid'] === (int) $clientid; }));
+    }
+
+    /**
+     * 2.8.0 التجديد التلقائي — آخر يوم في الباقة (أو قبله بـ dse_autorenew_before_days):
+     * باقة جديدة بنفس الرصيد والسعر والخدمات الشهرية (بتبدأ اليوم اللي بعد نهاية القديمة) + فاتورة استحقاقها أول يوم في الجديدة،
+     * بتتبعت للعميل (إيميل Perfex + جروب الواتساب) وتنزل في متابعة التحصيل + تنبيه لمارينا.
+     * مبيجددش: "مش هيجدد" · باقة قديمة (قبل السيستم) · سعرها صفر · باقة خلصت قبل ما الميزة تشتغل · اتجددت قبل كده (حتى لو التجديد اتلغى).
+     */
+    public function auto_renew($force = false)
+    {
+        $this->ensure_renewal_columns();
+        if ($this->opt('dse_autorenew_enabled', '1') !== '1') {
+            return [];
+        }
+        $today = $this->cairo('Y-m-d');
+        if (!$force) {
+            [$h1, $h2] = array_map('intval', explode('-', (string) ($this->opt('dse_collect_hours', '') ?: '9-17')) + [1 => 17]);
+            $h = (int) $this->cairo('G');
+            if (in_array((int) $this->cairo('w'), $this->weekend(), true) || $h < $h1 || $h >= $h2 || $this->opt('dse_autorenew_last_run', '') === $today) {
+                return [];
+            }
+        }
+        update_option('dse_autorenew_last_run', $today);
+        $since = (string) $this->opt('dse_autorenew_since', '');
+        if ($since === '') { // أول مرة: من النهارده وبس — مفيش تجديد بأثر رجعي للباقات اللي خلصت قبل كده
+            $since = $today;
+            update_option('dse_autorenew_since', $since);
+        }
+        $this->sync_all_packages();
+        $upto = date('Y-m-d', strtotime($today . ' +' . max(0, (int) $this->opt('dse_autorenew_before_days', 0)) . ' days'));
+        $out  = [];
+        foreach ($this->last_packages() as $cid => $p) {
+            if (!in_array($p['status'], ['active', 'expired'], true) || (int) $p['historic'] === 1 || (float) $p['price'] <= 0 || $p['end_date'] > $upto || $p['end_date'] < $since) {
+                continue;
+            }
+            $x = $this->row('SELECT renewal_status FROM ' . $this->tbl('dse_clients') . ' WHERE clientid = ?', [$cid]);
+            if (($x['renewal_status'] ?? '') === 'lost' || $this->row('SELECT id FROM ' . $this->tbl('dse_package_events') . " WHERE event = 'renew' AND note = ?", ['تجديد من باقة #' . $p['id']])) {
+                continue;
+            }
+            try {
+                $out[] = $this->auto_renew_one($p);
+            } catch (Exception $e) {
+                if (function_exists('log_message')) {
+                    log_message('error', 'dse_studio auto renew #' . $p['id'] . ': ' . $e->getMessage());
+                }
+            }
+        }
+        return $out;
+    }
+
+    private function auto_renew_one(array $p)
+    {
+        $start = date('Y-m-d', strtotime($p['end_date'] . ' +1 day'));
+        $id    = $this->renew_package($p['id'], ['start_date' => $start]);
+        $np    = $this->package($id);
+        $c     = $this->client($p['clientid']);
+        if ((float) $np['price'] < 0.5) { // الباقة كانت خدمات مرة واحدة بس (ويب سايت…) ← مفيش حاجة تتجدد
+            $this->db->update($this->tbl('dse_packages'), ['status' => 'cancelled'], ['id' => $id]);
+            return ['package' => $id, 'invoice' => null, 'alert' => null];
+        }
+        $inv  = $this->create_package_invoice($np, (float) $np['price'], 'فاتورة تجديد', $start);
+        $ir   = $this->row('SELECT * FROM ' . $this->tbl('invoices') . ' WHERE id = ?', [$inv]) ?: [];
+        $code = trim(($ir['prefix'] ?? '') . str_pad((string) ($ir['number'] ?? $inv), 6, '0', STR_PAD_LEFT));
+        $link = !empty($ir['hash']) && function_exists('site_url') ? site_url('invoice/' . $inv . '/' . $ir['hash']) : '';
+        $how  = [];
+        if ($this->opt('dse_autorenew_email', '1') === '1') { // إيميل Perfex للعميل (بالـ PDF)
+            $im = $this->perfex_model('invoices_model');
+            if ($im && method_exists($im, 'send_invoice_to_client')) {
+                try {
+                    if ($im->send_invoice_to_client($inv)) {
+                        $how[] = 'إيميل';
+                    }
+                } catch (Throwable $e) {
+                    if (function_exists('log_message')) {
+                        log_message('error', 'dse_studio renewal invoice email #' . $inv . ': ' . $e->getMessage());
+                    }
+                }
+            }
+        }
+        if ($this->opt('dse_autorenew_wa', '1') === '1' && $this->opt('dse_wa_enabled', '0') === '1') {
+            $ok = $this->queue_wa($p['clientid'], 'renewal_invoice', 'renewinv:' . $inv, [
+                'client_name' => $c['company'], 'package_name' => $p['name'], 'end_date' => $p['end_date'], 'start_date' => $np['start_date'], 'new_end' => $np['end_date'],
+                'invoice' => $code, 'amount' => (float) $np['price'], 'due' => $start, 'late' => '0', 'invoice_link' => $link,
+            ]);
+            if ($ok) {
+                $how[] = 'واتساب الجروب';
+            }
+        }
+        $aid = $this->add_alert($p['clientid'], 'renewal_invoice', 'renewinv:' . $inv,
+            $c['company'] . ' — باقة "' . $p['name'] . '" خلصت ' . dse_day($p['end_date']) . ' واتجددت لوحدها (' . dse_day($np['start_date']) . ' ← ' . dse_day($np['end_date']) . ').'
+            . ' فاتورة ' . $code . ' بـ ' . dse_money($np['price']) . ' استحقاقها ' . dse_day($start) . ($how ? ' — اتبعتت للعميل (' . implode(' + ', $how) . ')' : ' — ماتبعتتش للعميل، ابعتها من صفحة التحصيل') . '.'
+            . ' تابعي تحصيلها من "متابعة التحصيل". لو العميل مش هيجدد: الغي الباقة الجديدة من صفحته والفاتورة بتتلغي معاها.');
+        if ($aid) {
+            $this->db->update($this->tbl('dse_alerts'), ['handled_at' => $this->now(), 'resolution' => 'تجديد تلقائي — المتابعة في صفحة التحصيل'], ['id' => $aid]);
+        }
+        return ['package' => $id, 'invoice' => $inv, 'alert' => $aid, 'sent' => $how];
     }
 
     /** نص سطر الفاتورة في الملخص */
@@ -3957,7 +4083,7 @@ class Dse_studio_model extends App_Model
     }
 
     /** فاتورة Perfex للباقة بالمبلغ ده (لما مفيش فاتورة مربوطة فيها مكان للدفعة) */
-    private function create_package_invoice(array $p, $amount, $label)
+    private function create_package_invoice(array $p, $amount, $label, $due = null)
     {
         // أسعار الباقات بالجنيه ← الفاتورة بالجنيه (EGP) حتى لو العميل عملته الافتراضية دولار / يورو
         $currency = 0;
@@ -3980,7 +4106,7 @@ class Dse_studio_model extends App_Model
         if ($inv) {
             $d  = function ($v) { return function_exists('_d') ? _d($v) : $v; };
             $id = $inv->add([
-                'clientid' => (int) $p['clientid'], 'number' => get_option('next_invoice_number'), 'date' => $d($this->today()), 'duedate' => $d($this->today()),
+                'clientid' => (int) $p['clientid'], 'number' => get_option('next_invoice_number'), 'date' => $d($this->today()), 'duedate' => $d($due ?: $this->today()),
                 'currency' => $currency, 'subtotal' => $amount, 'total' => $amount, 'discount_total' => 0, 'adjustment' => 0, 'show_quantity_as' => 1,
                 'clientnote' => '', 'terms' => '', 'adminnote' => 'اتعملت من الاستوديو والباقات',
                 'newitems' => [['description' => $desc, 'long_description' => $long, 'qty' => 1, 'unit' => '', 'rate' => $amount, 'order' => 1, 'taxname' => []]],
@@ -3989,7 +4115,11 @@ class Dse_studio_model extends App_Model
                 throw new Exception('Perfex مارضيش يعمل الفاتورة — اعملها من الفواتير واربطها');
             }
         } else { // من غير Perfex (الاختبارات)
-            $this->db->insert($this->tbl('invoices'), ['clientid' => (int) $p['clientid'], 'total' => $amount, 'status' => 1, 'date' => $this->today()]);
+            $row = ['clientid' => (int) $p['clientid'], 'total' => $amount, 'status' => 1, 'date' => $this->today()];
+            if ($this->db->field_exists('duedate', $this->tbl('invoices'))) {
+                $row['duedate'] = $due ?: $this->today();
+            }
+            $this->db->insert($this->tbl('invoices'), $row);
             $id = (int) $this->db->insert_id();
         }
         $this->db->insert($this->tbl('dse_package_invoices'), [

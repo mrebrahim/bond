@@ -32,6 +32,7 @@
               · <a href="<?= admin_url('invoices/list_invoices/' . (int) $x['id']); ?>" target="_blank" dir="ltr"><?= html_escape($x['code']); ?></a>
               · الباقي <b><?= dse_money($x['left']); ?></b>
               · <?= $x['late'] > 0 ? '<span class="text-danger bold">متأخرة ' . $x['late'] . ' يوم</span> (كان ' . dse_day($x['due']) . ')' : ($x['late'] === 0 ? '<b>استحقاقها النهارده</b>' : 'استحقاقها ' . dse_day($x['due'])); ?>
+              <?php if (!empty($x['dup'])) { ?><div class="small text-danger">⚠️ شكلها مكررة: فيه فاتورة مدفوعة بنفس المبلغ (<?= html_escape($x['dup']); ?>) قريبة منها — لو كده دوس "مش هتتحصل" واكتب "مكررة"</div><?php } ?>
               <?php if ($x['package']) { ?><span class="small text-muted"> · باقة <?= html_escape($x['package']['name']); ?> (<?= dse_day($x['package']['start_date']); ?> ← <?= dse_day($x['package']['end_date']); ?>)</span><?php } ?>
             </div>
             <div class="small text-muted">

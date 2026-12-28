@@ -5,7 +5,7 @@ defined('BASEPATH') or exit('No direct script access allowed');
 /*
 Module Name: Digital Solution — الاستوديو والباقات
 Description: رصيد الباقات، حجز الاستوديو، السكربتات والنشر، جروبات واتساب العملاء (Evolution API)، وتنبيه العميل اللي مابيصوّرش.
-Version: 2.7.1
+Version: 2.8.0
 Requires at least: 3.0.*
 Author: Digital Solution
 */
@@ -147,6 +147,11 @@ function dse_studio_cron()
 
     // متابعة التحصيل: مرة في اليوم من 9 لـ 5 بتوقيت القاهرة (مش الجمعة والسبت) ← إيميل + جرس + واتساب لمارينا
     try {
+        $ren = $CI->dse_studio_model->auto_renew(); // التجديد التلقائي قبل الملخص علشان فاتورته تنزل فيه
+        $ids = array_values(array_filter(array_column($ren, 'alert')));
+        if ($ids) {
+            dse_studio_notify_staff($ids);
+        }
         $col = $CI->dse_studio_model->run_collections();
         if ($col && $col['alert']) {
             dse_studio_notify_staff([$col['alert']]);
@@ -198,6 +203,7 @@ function dse_studio_notify_staff(array $alert_ids)
         'plan_review'     => 'خطة شهرية مستنية مراجعتك',
         'plan_returned'   => 'خطة رجعتلك بتعديل',
         'collect_digest'  => '💵 فواتير محتاجة تتحصل',
+        'renewal_invoice' => '🔄 باقة اتجددت لوحدها — فاتورة محتاجة تتحصل',
         'rescue_script'   => 'ميعاد ريل من غير تصوير — ابعت سكربت للفويس',
         'rescue_chase'    => 'زنّي على العميل: يصوّر أو يبعت الفويس',
         'rescue_design'   => 'مفيش فويس — نزّل تصميم بدل الريل',
@@ -212,8 +218,8 @@ function dse_studio_notify_staff(array $alert_ids)
             : (in_array($a['alert_key'], ['payment_due', 'installment_due'], true) ? 'dse_payment_notify_staff_ids'
             : (in_array($a['alert_key'], ['client_inactive', 'no_content', 'package_ending', 'renewal_due'], true) ? 'dse_content_notify_staff_ids' : 'dse_notify_staff_ids')))));
         $opt   = in_array($a['alert_key'], ['rescue_script', 'rescue_design'], true) ? 'dse_plan_staff_ids' : $opt;
-        $ids   = !isset($CI->dse_studio_model) ? [] : ($a['alert_key'] === 'rescue_chase' ? $CI->dse_studio_model->rescue_chase_ids() : ($a['alert_key'] === 'collect_digest' ? $CI->dse_studio_model->collect_staff_ids() : []));
-        $ids   = $ids ?: array_filter(array_map('intval', preg_split('/[\s,;]+/', (string) get_option(in_array($a['alert_key'], ['rescue_chase', 'collect_digest'], true) ? ($a['alert_key'] === 'collect_digest' ? 'dse_payment_notify_staff_ids' : 'dse_content_notify_staff_ids') : $opt))));
+        $ids   = !isset($CI->dse_studio_model) ? [] : ($a['alert_key'] === 'rescue_chase' ? $CI->dse_studio_model->rescue_chase_ids() : (in_array($a['alert_key'], ['collect_digest', 'renewal_invoice'], true) ? $CI->dse_studio_model->collect_staff_ids() : []));
+        $ids   = $ids ?: array_filter(array_map('intval', preg_split('/[\s,;]+/', (string) get_option(in_array($a['alert_key'], ['rescue_chase', 'collect_digest', 'renewal_invoice'], true) ? ($a['alert_key'] !== 'rescue_chase' ? 'dse_payment_notify_staff_ids' : 'dse_content_notify_staff_ids') : $opt))));
         $where = $ids ? 'staffid IN (' . implode(',', $ids) . ')' : 'admin = 1';
         $staff = $CI->db->query('SELECT staffid, email FROM ' . db_prefix() . 'staff WHERE active = 1 AND ' . $where)->result_array();
         if (!$staff && $ids) { // الموظفين اللي في الإعدادات مشيوا / اتمسحوا ← التنبيه يروح للأدمنز بدل ما يضيع

@@ -130,6 +130,7 @@ function dse_wa_defaults()
         'access_request'   => "🔐 علشان نقدر ننشر ونتابع الأداء: من فضلك ضيفنا *Partner* على Meta Business Suite (فيسبوك وإنستجرام) — هنبعتلك الخطوات.\nلو عندك تيك توك أو يوتيوب أو Google Business قولنا نتفق على طريقة الأكسس.\n⚠️ متبعتش باسوردات في الجروب.",
         'invoice_reminder' => "السلام عليكم {client_name} 🌿\nنتمنى تكونوا بخير.\nحابين نفكّر حضرتك بفاتورة رقم *{invoice}* بمبلغ *{amount}* — {due_text}.\n{package_text}\nلو الدفع تم، من فضلك ابعتلنا صورة التحويل هنا علشان نسجّله. ولو محتاج تفاصيل الفاتورة أو طريقة دفع تانية إحنا تحت أمرك.\nشكرًا لثقتكم في Digital Solution 🙏",
         'voice_request'    => "🎙 أهلًا {client_name}\nميعاد الريل بتاعك {slot_day} ومعندناش تصوير جديد ليك.\nسجّلنا فويس بصوتك على السكربت ده (من الموبايل عادي، دقيقة أو اتنين) وإحنا هنعمل عليه الفيديو 🎬\n\n*{title}*\n{body}\n\nابعت الفويس هنا لحد {deadline} 🙏 — ولو تحب تيجي تصوّر قولنا نحجزلك.",
+        'renewal_invoice'  => "السلام عليكم {client_name} 🌿\nباقة *{package_name}* {ended} {end_date}، وجهّزنالكم التجديد علشان الشغل يكمّل من غير توقف 🎬\nالباقة الجديدة: من {start_date} لحد {new_end}.\nفاتورة رقم *{invoice}* بمبلغ *{amount}* — {due_text}.\n{invoice_link}\nلو حابين تغيّروا حاجة في الباقة أو عندكم أي استفسار ردّوا علينا هنا 🙏\nشكرًا لثقتكم في Digital Solution",
         'renewal_request'  => "أهلًا {client_name} 👋\nباقة *{package_name}* {ended} {end_date}.\nحابين نكمل معاكم الشهر الجاي؟ نجهّز التجديد ونحجز أول ميعاد تصوير 🎬\nرد علينا هنا وإحنا نظبط كل حاجة 🙏",
         // ---- أوتوماتيك (3 بس) ----
         'script_sent'      => "سكربت جديد للمراجعة 📝\n*{title}*\n\n{body}\n\nرد بـ \"موافق\" أو ابعتلنا التعديلات",
@@ -147,6 +148,7 @@ function dse_wa_vars($key)
         'rules'          => ['rules' => 'نص قواعد التعامل (من الإعدادات)', 'client_name' => 'اسم العميل'],
         'script_sent'    => ['title' => 'عنوان السكربت', 'body' => 'نص السكربت', 'client_name' => 'اسم العميل'],
         'invoice_reminder' => ['client_name' => 'اسم العميل', 'invoice' => 'رقم الفاتورة', 'amount' => 'المبلغ الباقي', 'due_text' => '"ميعاد استحقاقها الخميس 12/01" / "كان ميعاد استحقاقها …"', 'package_text' => 'الباقة ومدتها (لو الفاتورة على باقة)'],
+        'renewal_invoice' => ['client_name' => 'اسم العميل', 'package_name' => 'اسم الباقة اللي خلصت', 'ended' => '"خلصت يوم" أو "بتخلص يوم"', 'end_date' => 'نهاية الباقة القديمة', 'start_date' => 'بداية الباقة الجديدة', 'new_end' => 'نهاية الباقة الجديدة', 'invoice' => 'رقم الفاتورة', 'amount' => 'المبلغ', 'due_text' => '"ميعاد استحقاقها …"', 'invoice_link' => 'لينك الفاتورة (للدفع / التحميل)'],
         'voice_request'  => ['client_name' => 'اسم العميل', 'slot_day' => 'يوم الريل', 'deadline' => 'آخر يوم للفويس', 'title' => 'عنوان السكربت', 'body' => 'نص السكربت'],
         'session_booked' => ['headline' => '"تم حجز ميعاد التصوير" أو "ميعاد التصوير اتغيّر"', 'date' => 'اليوم والتاريخ', 'time' => 'الساعة',
             'studio' => 'الاستوديو', 'count' => 'العدد (3 ريل)', 'outfits' => '"هات 2 لبس" (فاضي لو مفيش)', 'client_name' => 'اسم العميل'],
@@ -201,6 +203,7 @@ function dse_wa_values($key, array $p)
         'feedback_url' => $s('feedback_url'), 'balance' => $s('balance'), 'studio' => $s('studio'),
         'invoice' => $s('invoice'), 'amount' => $s('amount') === '' ? '' : dse_money($s('amount')), 'package_text' => $s('package_text'),
         'due_text' => $s('due') === '' ? '' : (($s('late') !== '' ? (int) $s('late') > 0 : $s('due') < date('Y-m-d')) ? 'كان ميعاد استحقاقها ' : 'ميعاد استحقاقها ') . dse_day($s('due')),
+        'start_date' => $s('start_date') === '' ? '' : dse_day($s('start_date')), 'new_end' => $s('new_end') === '' ? '' : dse_day($s('new_end')), 'invoice_link' => $s('invoice_link'),
         'slot_day' => $s('slot_day') === '' ? '' : dse_day($s('slot_day')), 'deadline' => $s('deadline') === '' ? '' : dse_day($s('deadline'))];
     if ($key === 'session_booked') {
         $v['headline'] = $s('rescheduled') ? 'ميعاد التصوير اتغيّر' : 'تم حجز ميعاد التصوير';
@@ -250,6 +253,7 @@ function dse_wa_sample($key)
     $more = [
         'script_sent'    => ['title' => 'ريل: 3 أخطاء في تنضيف الأسنان', 'body' => 'أول خطأ: …'],
         'invoice_reminder' => ['invoice' => 'INV-000123', 'amount' => 6000, 'due' => date('Y-m-d', strtotime('+1 day')), 'package_text' => 'الفاتورة دي لباقة Growth (01/01 ← 30/01).'],
+        'renewal_invoice' => ['start_date' => date('Y-m-d', strtotime('+1 day')), 'new_end' => date('Y-m-d', strtotime('+30 days')), 'end_date' => date('Y-m-d'), 'invoice' => 'INV-000124', 'amount' => 6000, 'due' => date('Y-m-d', strtotime('+1 day')), 'invoice_link' => 'https://ds.link/invoice/124'],
         'voice_request'  => ['title' => 'ريل: 3 أخطاء في تنضيف الأسنان', 'body' => 'أول خطأ: …', 'slot_day' => date('Y-m-d', strtotime('+3 days')), 'deadline' => date('Y-m-d', strtotime('+2 days'))],
         'session_booked' => ['start' => date('Y-m-d 17:00:00', strtotime('+2 days')), 'qty' => 3, 'type' => 'reel', 'studio' => 'استوديو 1', 'outfits' => 1],
         'published'      => ['type' => 'reel', 'post_url' => 'https://instagram.com/p/xxxx', 'feedback_url' => 'https://ds.link/f/123', 'balance' => '5 ريل · 2 تصميم', 'end_date' => date('Y-m-d', strtotime('+20 days'))],
@@ -259,7 +263,7 @@ function dse_wa_sample($key)
 
 function dse_wa_labels()
 {
-    return dse_manual_keys() + ['invoice_reminder' => 'تذكير فاتورة (تحصيل)', 'voice_request' => 'طلب فويس (إنقاذ ميعاد)', 'script_sent' => 'السكربت', 'session_booked' => 'تم الحجز', 'published' => 'البوست نزل'];
+    return dse_manual_keys() + ['invoice_reminder' => 'تذكير فاتورة (تحصيل)', 'renewal_invoice' => 'فاتورة التجديد التلقائي', 'voice_request' => 'طلب فويس (إنقاذ ميعاد)', 'script_sent' => 'السكربت', 'session_booked' => 'تم الحجز', 'published' => 'البوست نزل'];
 }
 
 function dse_manual_keys()

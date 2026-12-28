@@ -16,6 +16,16 @@ $ist = ['paid' => ['✅ اتدفع', 'success'], 'partial' => ['جزء اتدف�
 ?>
 <h4 class="customer-profile-group-heading"><?= _l('dse_studio'); ?></h4>
 <?php if ($sum) { $v = $sum['report']['visits']; $mo = $sum['report']['money']; ?>
+  <?php $collect = []; try { $collect = $CI->dse_studio_model->client_collections($cid); } catch (Exception $e) { $collect = []; } ?>
+  <?php if ($collect) { ?>
+    <div class="alert alert-warning">
+      <b>💵 محتاج يتحصل <?= dse_money(array_sum(array_column($collect, 'left'))); ?></b>
+      <?php foreach ($collect as $x) { ?>
+        <div class="small"><?= html_escape($x['code']); ?> · الباقي <?= dse_money($x['left']); ?> · <?= $x['late'] > 0 ? '<span class="text-danger">متأخرة ' . (int) $x['late'] . ' يوم</span>' : 'استحقاقها ' . dse_day($x['due']); ?><?= $x['package'] ? ' · باقة ' . html_escape($x['package']['name']) : ''; ?></div>
+      <?php } ?>
+      <a class="small" href="<?= admin_url('dse_studio/collections'); ?>">متابعة التحصيل ←</a>
+    </div>
+  <?php } ?>
   <div class="row" style="margin-bottom:10px">
     <div class="col-sm-3 col-xs-6"><div style="border:1px solid #e5e7eb;border-radius:10px;padding:10px;text-align:center">
       <div style="font-size:26px;font-weight:700"><?= (int) $v['done']; ?></div>

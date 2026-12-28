@@ -419,6 +419,10 @@ function dse_studio_default_options()
         'dse_collect_before_days'  => '2',   // يبدأ يفكّر قبل ميعاد الاستحقاق بكام يوم
         'dse_collect_hours'        => '9-17', // ساعات الإرسال (بتوقيت القاهرة) — والجمعة والسبت أجازة
         'dse_collect_max_snooze'   => '7',
+        'dse_autorenew_enabled'    => '1',  // 2.8.0 آخر يوم في الباقة ← تتجدد لوحدها + فاتورة للعميل + تحصيل
+        'dse_autorenew_before_days' => '0', // قبل نهاية الباقة بكام يوم
+        'dse_autorenew_email'      => '1',  // الفاتورة تتبعت للعميل بإيميل Perfex
+        'dse_autorenew_wa'         => '1',  // ورسالة لجروب الواتساب
         'dse_collect_max_age'      => '60',  // الفواتير اللي مش على باقة: آخر كام يوم بس (القديم مبيتحصلش)   // أقصى مد للعميل (أيام) — الأدمن لحد 30
         'dse_rescue_days'          => '3',   // إنقاذ ميعاد الريل: يبدأ قبله بكام يوم (سكربت ← فويس ← تصميم)
         'dse_rescue_chase_ids'     => '',    // مين بيزن على العميل (فاضي = دور "متابعة العملاء" في الـ KPI، وإلا تنبيهات المحتوى)  // الحجز على وعد دفع: أقصى أيام لحد ميعاد الدفع
@@ -441,7 +445,7 @@ function dse_studio_default_options()
 
 if (!defined('DSE_STUDIO_SCHEMA_VERSION')) {
 /** نسخة الجداول — زوّدها مع أي جدول جديد */
-    define('DSE_STUDIO_SCHEMA_VERSION', '24');
+    define('DSE_STUDIO_SCHEMA_VERSION', '25');
 }
 
 if (!function_exists('dse_studio_ensure_schema')) {
