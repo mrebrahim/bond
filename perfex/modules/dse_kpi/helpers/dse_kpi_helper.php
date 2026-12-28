@@ -25,6 +25,7 @@ function dse_kpi_metrics()
         'plan_ready'       => ['خطة الشهر جاهزة قبل أوله', 'العملاء الشغالين اللي ليهم كالندر محتوى للشهر قبل ما يبدأ', false],
         'content_rating'   => ['تقييم العميل للمحتوى', 'متوسط تقييم العملاء للفكرة والسكربت (من 5)', false],
         'client_followup'  => ['متابعة كل عميل أسبوعيًا', 'كل عميل شغال اتسجّل عليه متابعة منك كل أسبوع (ملاحظة · مكالمة تقييم · رسالة · حجز · تنبيه اتقفل)', false],
+        'rescue'           => ['الريل نزل ريل', 'مواعيد الريل اللي العميل مكانش عنده فيها تصوير: صوّر أو بعت الفويس = 100 · كلّمتيه ومبعتش = 50 · محدش كلّمه = 0', false],
         'runway'           => ['محدش محتواه خلص', 'العملاء اللي ماجالهمش تنبيه "محتاج ييجي يصوّر" الشهر ده', false],
         'alerts_24h'       => ['التنبيهات اتقفلت خلال 24 ساعة', 'تنبيهات العملاء (دفع · تصوير · باقات …) اتقفلت في نفس اليوم', false],
         'renewal'          => ['تجديد العملاء', 'الباقات اللي خلصت الشهر ده واتجددت', false],
@@ -47,7 +48,7 @@ function dse_kpi_roles()
         'production' => ['label' => 'تصوير ومونتاج', 'weights' => ['plan_morning' => 10, 'deadline' => 25, 'completion' => 15, 'returns' => 15, 'client_rating' => 25, 'manager' => 10]],
         'team_lead'  => ['label' => 'تيم ليدر الميديا', 'weights' => ['plan_morning' => 5, 'deadline' => 15, 'completion' => 10, 'client_rating' => 15, 'team_avg' => 25, 'team_deadline' => 20, 'manager' => 10]],
         'content'    => ['label' => 'محتوى وموديريشن', 'weights' => ['plan_morning' => 10, 'deadline' => 5, 'posts_on_time' => 30, 'scripts_ready' => 20, 'plans_on_time' => 10, 'content_rating' => 15, 'manager' => 10]],
-        'account'    => ['label' => 'متابعة العملاء والمالية', 'weights' => ['plan_morning' => 5, 'client_followup' => 15, 'runway' => 10, 'alerts_24h' => 15, 'renewal' => 15, 'ratings_logged' => 10, 'rating_all' => 5, 'collection' => 10, 'finance_entry' => 10, 'manager' => 5]],
+        'account'    => ['label' => 'متابعة العملاء والمالية', 'weights' => ['plan_morning' => 5, 'client_followup' => 10, 'runway' => 5, 'rescue' => 15, 'alerts_24h' => 15, 'renewal' => 15, 'ratings_logged' => 5, 'rating_all' => 5, 'collection' => 10, 'finance_entry' => 10, 'manager' => 5]],
         'hr'         => ['label' => 'الموارد البشرية', 'weights' => ['plan_morning' => 10, 'deadline' => 10, 'company_deadline' => 30, 'payroll' => 20, 'attendance' => 10, 'kpi_review' => 10, 'manager' => 10]],
     ];
 }

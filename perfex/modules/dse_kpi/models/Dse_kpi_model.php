@@ -667,6 +667,8 @@ class Dse_kpi_model extends App_Model
             ['dse_wa_outbox', 'SELECT id FROM {t} WHERE clientid = ? AND manual = 1 AND created_by = ? AND created_at BETWEEN ? AND ? LIMIT 1'],
             ['dse_kpi_ratings', "SELECT id FROM {t} WHERE clientid = ? AND source = 'call' AND created_by = ? AND created_at BETWEEN ? AND ? LIMIT 1"],
             ['dse_sessions', 'SELECT id FROM {t} WHERE clientid = ? AND created_by = ? AND created_at BETWEEN ? AND ? LIMIT 1'],
+            ['dse_collect', 'SELECT id FROM {t} WHERE clientid = ? AND last_contact_by = ? AND last_contact_at BETWEEN ? AND ? LIMIT 1'], // متابعة تحصيل
+            ['dse_slot_rescue', 'SELECT id FROM {t} WHERE clientid = ? AND chased_by = ? AND chased_at BETWEEN ? AND ? LIMIT 1'],     // زنّت على التصوير / الفويس
         ];
         foreach ($checks as [$t, $sql]) {
             if ($this->has($t) && $this->row(str_replace('{t}', $this->tbl($t), $sql), [(int) $cid, (int) $sid, $a, $b])) {
@@ -674,6 +676,37 @@ class Dse_kpi_model extends App_Model
             }
         }
         return false;
+    }
+
+    /** الريل نزل ريل: لكل ميعاد احتاج إنقاذ — العميل صوّر أو بعت فويس = 1 · اتكلّم ومبعتش = نص · محدش كلّمه = 0 */
+    private function m_rescue($sid, $month)
+    {
+        [$start, , $until] = $this->range($month);
+        if (!$this->has('dse_slot_rescue')) {
+            return $this->result(null, '');
+        }
+        $rows = $this->rows('SELECT * FROM ' . $this->tbl('dse_slot_rescue') . " WHERE status <> 'cancelled' AND slot_day BETWEEN ? AND ? ORDER BY slot_day", [$start, $until]);
+        $sum  = 0;
+        $n    = 0;
+        $items = [];
+        foreach ($rows as $r) {
+            $got = in_array($r['status'], ['voice', 'filmed'], true) || in_array($r['outcome'], ['reel_voice', 'reel_film'], true);
+            if (!$got && $r['slot_day'] >= $this->today()) {
+                continue; // لسه فيه وقت
+            }
+            $n++;
+            if ($got) {
+                $sum++;
+                continue;
+            }
+            $chased = ((int) $r['chased_by'] === (int) $sid) || $this->touched($sid, $r['clientid'], $r['created_at'], $r['slot_day'] . ' 23:59:59');
+            $sum   += $chased ? 0.5 : 0;
+            $items[] = $this->company($r['clientid']) . ' ' . dse_kpi_day($r['slot_day']) . ': ' . ($chased ? 'اتكلّم ومبعتش ← تصميم (نص النقطة)' : 'محدش كلّمه ← تصميم');
+        }
+        if (!$n) {
+            return $this->result(null, 'مفيش مواعيد احتاجت إنقاذ');
+        }
+        return $this->result(100 * $sum / $n, ($n - count($items)) . ' من ' . $n . ' ميعاد نزل ريل', $items);
     }
 
     private function m_runway($month)
@@ -699,7 +732,7 @@ class Dse_kpi_model extends App_Model
             return $this->result(null, '');
         }
         $cut  = date('Y-m-d H:i:s', $this->t() - 86400);
-        $rows = $this->rows('SELECT id, clientid, alert_key, message, created_at, handled_at FROM ' . $this->tbl('dse_alerts') . " WHERE alert_key NOT IN ('wa_down','wa_up','rating_missing','rating_ask','plan_review','plan_returned')
+        $rows = $this->rows('SELECT id, clientid, alert_key, message, created_at, handled_at FROM ' . $this->tbl('dse_alerts') . " WHERE alert_key NOT IN ('wa_down','wa_up','rating_missing','rating_ask','plan_review','plan_returned','rescue_script','rescue_design','collect_digest')
             AND created_at BETWEEN ? AND ? AND created_at <= ?", [$start, $end . ' 23:59:59', $cut]);
         if (!$rows) {
             return $this->result(null, 'مفيش تنبيهات');
@@ -864,6 +897,8 @@ class Dse_kpi_model extends App_Model
                 return $this->m_client_followup($sid, $month);
             case 'runway':
                 return $this->m_runway($month);
+            case 'rescue':
+                return $this->m_rescue($sid, $month);
             case 'alerts_24h':
                 return $this->m_alerts_24h($month);
             case 'renewal':
@@ -1344,6 +1379,20 @@ class Dse_kpi_model extends App_Model
                 $out[] = ['title' => '🎬 لازم ينزل النهارده (' . count($items) . ')', 'impact' => 'البوستات نزلت في مواعيدها' . $pct('posts_on_time') . ' — سجّله في "نزل على السوشيال"', 'items' => $items, 'level' => 'yellow'];
             }
         }
+        if ($this->has('dse_slot_rescue') && (isset($w['posts_on_time']) || isset($w['rescue']))) {
+            $items = [];
+            foreach ($this->rows('SELECT * FROM ' . $this->tbl('dse_slot_rescue') . " WHERE status IN ('open','voice','design') AND slot_day >= ? ORDER BY slot_day", [date('Y-m-d', strtotime($today) - 2 * 86400)]) as $r) {
+                $co = html_escape($this->company($r['clientid'])) . ' (ريل ' . dse_kpi_day($r['slot_day']) . ')';
+                if (isset($w['rescue']) && $r['status'] === 'open') {
+                    $items[] = $co . ': زنّي يصوّر أو يبعت الفويس لحد ' . dse_kpi_day($r['deadline']) . ($r['chased_at'] ? ' — كلّمتيه ✓' : ' — <b>لسه محدش كلّمه</b>');
+                } elseif (isset($w['posts_on_time'])) {
+                    $items[] = $co . ': ' . ['open' => $r['script_sent_at'] ? 'مستني الفويس' : '<b>ابعتي السكربت للفويس</b>', 'voice' => '🎙 الفويس وصل — اعملي الريل', 'design' => '🎨 نزّلي تصميم بدل الريل'][$r['status']];
+                }
+            }
+            if ($items) {
+                $out[] = ['title' => '🆘 مواعيد ريل من غير تصوير (' . count($items) . ')', 'impact' => isset($w['rescue']) ? 'الريل نزل ريل' . $pct('rescue') . ' — دوسي "📞 كلّمته" في "نزل على السوشيال"' : 'البوستات نزلت في مواعيدها' . $pct('posts_on_time') . ' — سكربت ← فويس ← وإلا تصميم', 'items' => $items, 'level' => 'red'];
+            }
+        }
         // 4) متابعة العملاء (مارينا): التقييمات · التنبيهات · المتابعة الأسبوعية
         if (isset($w['ratings_logged'])) {
             $d = $this->morning_digest();
@@ -1354,7 +1403,7 @@ class Dse_kpi_model extends App_Model
         if (isset($w['alerts_24h']) && $this->has('dse_alerts')) {
             $items = [];
             foreach ($this->rows('SELECT clientid, message, created_at FROM ' . $this->tbl('dse_alerts') . " WHERE handled_at IS NULL AND created_at <= ?
-                AND alert_key NOT IN ('wa_down','wa_up','rating_missing','rating_ask','plan_review','plan_returned') ORDER BY created_at LIMIT 30", [date('Y-m-d H:i:s', $this->t() - 86400)]) as $r) {
+                AND alert_key NOT IN ('wa_down','wa_up','rating_missing','rating_ask','plan_review','plan_returned','rescue_script','rescue_design','collect_digest') ORDER BY created_at LIMIT 30", [date('Y-m-d H:i:s', $this->t() - 86400)]) as $r) {
                 $items[] = ($r['clientid'] ? '<b>' . html_escape($this->company($r['clientid'])) . '</b>: ' : '') . html_escape(mb_substr($r['message'], 0, 90)) . ' <span style="color:#b91c1c">(من ' . $this->days_between($r['created_at'], $today) . ' يوم)</span>';
             }
             if ($items) {

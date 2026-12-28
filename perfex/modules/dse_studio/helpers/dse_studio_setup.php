@@ -138,6 +138,7 @@ function dse_studio_schema()
                 '`shooter_id` INT NULL',               // KPI: مين صوّر
                 '`editor_id` INT NULL',                // KPI: مين عمل المونتاج / التصميم
                 '`rate_token` VARCHAR(40) NULL',       // لينك تقييم العميل
+                '`source` VARCHAR(20) NULL',           // 2.7.0: voice = ريل على فويس العميل · sub = تصميم بدل ريل (إنقاذ ميعاد)
             ],
             'indexes' => ['idx_dse_posts_client' => '(`clientid`)'],
         ],
@@ -327,6 +328,44 @@ function dse_studio_schema()
             ],
             'indexes' => ['uq_dse_alerts_dedupe' => 'UNIQUE (`dedupe_key`)'],
         ],
+        'dse_slot_rescue' => [ // 2.7.0 إنقاذ ميعاد ريل: العميل معندوش تصوير ← فويس على سكربت ← وإلا تصميم بداله
+            'cols' => [
+                '{pk}',
+                '`clientid` INT NOT NULL',
+                '`slot_day` DATE NOT NULL',             // يوم الريل
+                '`deadline` DATE NOT NULL',             // آخر يوم للفويس (اليوم اللي قبله)
+                "`status` VARCHAR(20) NOT NULL DEFAULT 'open'", // open · voice · filmed · design · done · cancelled
+                '`outcome` VARCHAR(20) NULL',           // reel_film · reel_voice · design
+                '`script_sent_at` DATETIME NULL',
+                '`script_sent_by` INT NULL',
+                '`chased_at` DATETIME NULL',            // مارينا كلّمته
+                '`chased_by` INT NULL',
+                '`voice_at` DATETIME NULL',
+                '`post_id` INT NULL',
+                '`note` VARCHAR(255) NULL',
+                '`created_at` DATETIME NOT NULL',
+                '`resolved_at` DATETIME NULL',
+            ],
+            'indexes' => ['uq_dse_slot_rescue' => 'UNIQUE (`clientid`, `slot_day`)'],
+        ],
+        'dse_collect' => [ // 2.7.0 متابعة تحصيل الفواتير (مارينا): آخر تذكير · المد · آخر مكالمة
+            'cols' => [
+                '{pk}',
+                '`invoice_id` INT NOT NULL',
+                '`clientid` INT NOT NULL',
+                '`last_notified_at` DATETIME NULL',
+                '`notify_count` INT NOT NULL DEFAULT 0',
+                '`snooze_until` DATE NULL',            // مد / تأجيل: هيدفع يوم كام
+                '`snooze_note` VARCHAR(255) NULL',
+                '`snoozed_by` INT NULL',
+                '`snoozed_at` DATETIME NULL',
+                '`last_contact_at` DATETIME NULL',
+                '`last_contact_by` INT NULL',
+                '`last_contact_note` VARCHAR(255) NULL',
+                '`last_sent_at` DATETIME NULL',        // آخر رسالة اتبعتت لجروب العميل
+            ],
+            'indexes' => ['uq_dse_collect_invoice' => 'UNIQUE (`invoice_id`)'],
+        ],
     ];
 }
 }
@@ -371,7 +410,16 @@ function dse_studio_default_options()
         'dse_payment_notify_staff_ids' => '5,6',
         'dse_activation_paid_pct'  => '50',
         'dse_grace_days'           => '15',
-        'dse_promise_max_days'     => '14',  // الحجز على وعد دفع: أقصى أيام لحد ميعاد الدفع
+        'dse_promise_max_days'     => '14',
+        'dse_collect_enabled'      => '1',   // متابعة التحصيل: إيميل + جرس + واتساب لمارينا
+        'dse_collect_staff_ids'    => '',    // فاضي = دور "متابعة العملاء" في الـ KPI
+        'dse_collect_wa_numbers'   => '201280738413', // واتساب مارينا
+        'dse_collect_gap_days'     => '2',   // بعد التذكير بيسيب كام يوم شغل وبعدين يفكّر تاني
+        'dse_collect_before_days'  => '2',   // يبدأ يفكّر قبل ميعاد الاستحقاق بكام يوم
+        'dse_collect_hours'        => '9-17', // ساعات الإرسال (بتوقيت القاهرة) — والجمعة والسبت أجازة
+        'dse_collect_max_snooze'   => '7',   // أقصى مد للعميل (أيام) — الأدمن لحد 30
+        'dse_rescue_days'          => '3',   // إنقاذ ميعاد الريل: يبدأ قبله بكام يوم (سكربت ← فويس ← تصميم)
+        'dse_rescue_chase_ids'     => '',    // مين بيزن على العميل (فاضي = دور "متابعة العملاء" في الـ KPI، وإلا تنبيهات المحتوى)  // الحجز على وعد دفع: أقصى أيام لحد ميعاد الدفع
         'dse_renewal_days_before'  => '7',
         'dse_content_notify_staff_ids' => '1,5,6', // تنبيهات التصوير والمحتوى والباقات: إبراهيم وإنجي عماد ومريم ناجي
         'dse_film_gap_days'        => '7',     // بقاله الأيام دي مصوّرش ← تنبيه
@@ -391,7 +439,7 @@ function dse_studio_default_options()
 
 if (!defined('DSE_STUDIO_SCHEMA_VERSION')) {
 /** نسخة الجداول — زوّدها مع أي جدول جديد */
-    define('DSE_STUDIO_SCHEMA_VERSION', '21');
+    define('DSE_STUDIO_SCHEMA_VERSION', '23');
 }
 
 if (!function_exists('dse_studio_ensure_schema')) {

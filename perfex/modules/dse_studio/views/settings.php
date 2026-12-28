@@ -47,6 +47,24 @@
             </div>
             <p class="small text-muted">لو العميل دافع جزء (50% مثلًا) والشغل اللي نزل أو اتصوّر وصل لنفس النسبة من الباقة ← تنبيه في الجرس + إيميل.</p>
 
+            <h5 class="bold mtop20">💵 متابعة التحصيل (إيميل + جرس + واتساب)</h5>
+            <div class="row">
+              <div class="col-xs-6 col-sm-3 form-group"><label>شغالة؟</label><select name="dse_collect_enabled" class="form-control"><option value="1" <?= $o('dse_collect_enabled') !== '0' ? 'selected' : ''; ?>>أيوه</option><option value="0" <?= $o('dse_collect_enabled') === '0' ? 'selected' : ''; ?>>لأ</option></select></div>
+              <div class="col-xs-6 col-sm-3 form-group"><label>مين يوصله (أرقام الموظفين)</label><input name="dse_collect_staff_ids" value="<?= $o('dse_collect_staff_ids'); ?>" class="form-control" dir="ltr" placeholder="فاضي = متابعة العملاء في الـ KPI"></div>
+              <div class="col-xs-12 col-sm-6 form-group"><label>واتساب (أرقام، بفاصلة)</label><input name="dse_collect_wa_numbers" value="<?= $o('dse_collect_wa_numbers'); ?>" class="form-control" dir="ltr" placeholder="201280738413"></div>
+              <div class="col-xs-6 col-sm-3 form-group"><label>يسيب كام يوم شغل ويفكّر تاني</label><input type="number" min="0" max="10" name="dse_collect_gap_days" value="<?= $o('dse_collect_gap_days') !== '' ? $o('dse_collect_gap_days') : 2; ?>" class="form-control"></div>
+              <div class="col-xs-6 col-sm-3 form-group"><label>يبدأ قبل الاستحقاق بكام يوم</label><input type="number" min="0" max="14" name="dse_collect_before_days" value="<?= $o('dse_collect_before_days') !== '' ? $o('dse_collect_before_days') : 2; ?>" class="form-control"></div>
+              <div class="col-xs-6 col-sm-3 form-group"><label>ساعات الإرسال (القاهرة)</label><input name="dse_collect_hours" value="<?= $o('dse_collect_hours') ?: '9-17'; ?>" class="form-control" dir="ltr"></div>
+              <div class="col-xs-6 col-sm-3 form-group"><label>أقصى مد للعميل (أيام)</label><input type="number" min="1" max="30" name="dse_collect_max_snooze" value="<?= $o('dse_collect_max_snooze') ?: 7; ?>" class="form-control"></div>
+            </div>
+            <p class="small text-muted">الجمعة والسبت أجازة (من إعداد الأجازة في الـ KPI). الواتساب بيتبعت من رقم السيستم لرقم الموظف نفسه.</p>
+
+            <h5 class="bold mtop20">🆘 إنقاذ ميعاد الريل</h5>
+            <div class="row">
+              <div class="col-xs-6 col-sm-3 form-group"><label>يبدأ قبل الميعاد بكام يوم</label><input type="number" min="1" max="7" name="dse_rescue_days" value="<?= $o('dse_rescue_days') ?: 3; ?>" class="form-control"></div>
+              <div class="col-xs-6 col-sm-3 form-group"><label>مين بيزن على العميل</label><input name="dse_rescue_chase_ids" value="<?= $o('dse_rescue_chase_ids'); ?>" class="form-control" dir="ltr" placeholder="فاضي = متابعة العملاء في الـ KPI"></div>
+            </div>
+
             <h5 class="bold mtop20">تنبيهات التصوير والمحتوى والباقات (جرس + إيميل)</h5>
             <div class="row">
               <div class="col-xs-12 form-group"><label>مين يوصله: "محتاج ييجي يصوّر" · "مابيصوّرش" · "باقة هتخلص / خلصت"</label><input name="dse_content_notify_staff_ids" value="<?= $o('dse_content_notify_staff_ids') !== '' ? $o('dse_content_notify_staff_ids') : '1,5,6'; ?>" class="form-control" dir="ltr"></div>

@@ -14,6 +14,7 @@ $lang['dse_cap_edit']             = 'يعمل باقات ويربط الفوات
 $lang['dse_cap_delete']           = 'يلغي باقات';
 $lang['dse_cap_publish']          = 'المودريشن: يسجّل البوستات اللي نزلت ويبعتها لجروب العميل';
 $lang['dse_menu_publish']         = 'نزل على السوشيال';
+$lang['dse_menu_collect']         = '💵 متابعة التحصيل';
 $lang['dse_notification_alert']   = 'تنبيه الاستوديو: %s';
 $lang['dse_menu_messages'] = 'رسايل الواتساب';
 $lang['dse_menu_renewals'] = 'مستنيين تجديد';

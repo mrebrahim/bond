@@ -58,6 +58,51 @@
           </tbody></table>
           <?php } ?>
         </div></div>
+        <div class="panel_s" id="rescue"><div class="panel-body">
+          <h5 class="bold">🆘 مواعيد ريل محتاجة إنقاذ <span class="text-muted small">(العميل معندوش تصوير جاهز)</span></h5>
+          <p class="small text-muted" style="margin-bottom:8px">قبل الميعاد بـ <?= (int) (get_option('dse_rescue_days') ?: 3); ?> أيام: ابعت سكربت يسجّل عليه فويس ونعمل عليه B-roll (بيتخصم ريل) · آخر ميعاد للفويس اليوم اللي قبله · مجاش ← تصميم بدل الريل (مش بيتخصم من رصيده). الميعاد بيتحسب في "البوستات نزلت في مواعيدها" في الحالتين.</p>
+          <?php $rescues = $rescues ?? []; if (!$rescues) { ?><p class="text-muted">مفيش مواعيد محتاجة إنقاذ 👌</p><?php } ?>
+          <?php $rs = Dse_studio_model::rescue_statuses(); foreach ($rescues as $r) { $open = in_array($r['status'], ['open', 'voice', 'filmed', 'design'], true); ?>
+            <div class="dse-box" style="border:1px solid #e5e7eb;border-radius:6px;padding:8px 10px;margin-bottom:8px;<?= $r['status'] === 'design' ? 'background:#fff7ed' : ($open ? '' : 'opacity:.65'); ?>">
+              <div>
+                <b><?= html_escape($r['company']); ?></b> · ريل <?= dse_day($r['slot_day']); ?> · آخر يوم للفويس <?= dse_day($r['deadline']); ?>
+                <span class="label label-<?= ['open' => 'warning', 'voice' => 'info', 'filmed' => 'info', 'design' => 'danger', 'done' => 'success', 'cancelled' => 'default'][$r['status']] ?? 'default'; ?>"><?= $rs[$r['status']] ?? $r['status']; ?></span>
+                <?php if ($r['status'] === 'done' && $r['outcome']) { ?><span class="small text-muted"><?= ['reel_film' => 'ريل', 'reel_voice' => 'ريل على الفويس', 'design' => 'تصميم بدل الريل'][$r['outcome']] ?? ''; ?></span><?php } ?>
+              </div>
+              <div class="small text-muted">
+                <?= $r['script_sent_at'] ? '📨 السكربت اتبعت ' . dse_day($r['script_sent_at']) : '📨 السكربت لسه ماتبعتش'; ?>
+                · <?= $r['chased_at'] ? '📞 اتكلّم ' . dse_day($r['chased_at']) : '📞 لسه محدش كلّمه'; ?>
+                <?= $r['voice_at'] ? ' · 🎙 الفويس وصل ' . dse_day($r['voice_at']) : ''; ?><?= $r['note'] ? ' — ' . html_escape($r['note']) : ''; ?>
+              </div>
+              <?php if ($open) { ?>
+                <div class="mtop5">
+                  <?php if (in_array($r['status'], ['open', 'design'], true)) { ?>
+                    <details class="inline-block"><summary class="btn btn-default btn-xs">📨 ابعت السكربت للجروب</summary>
+                      <?= form_open(admin_url('dse_studio/rescue/' . $r['id'] . '/send_script')); ?>
+                        <input name="title" class="form-control input-sm mtop5" placeholder="عنوان الريل" value="<?= html_escape($r['script']['topic'] ?? ''); ?>">
+                        <textarea name="body" class="form-control input-sm mtop5" rows="5" placeholder="نص السكربت اللي هيسجّل عليه" required><?= html_escape($r['script']['script'] ?? ''); ?></textarea>
+                        <button class="btn btn-primary btn-xs mtop5">ابعت</button>
+                      <?= form_close(); ?>
+                    </details>
+                  <?php } ?>
+                  <?php foreach (['chased' => ['📞 كلّمته', 'default'], 'voice' => ['🎙 الفويس وصل', 'info'], 'filmed' => ['🎬 هيصوّر / صوّر', 'default'], 'design' => ['🎨 تصميم بدل الريل', 'warning']] as $a => $b) {
+                      if (($a === 'voice' && $r['status'] === 'voice') || ($a === 'filmed' && $r['status'] === 'filmed') || ($a === 'design' && $r['status'] === 'design')) { continue; } ?>
+                    <?= form_open(admin_url('dse_studio/rescue/' . $r['id'] . '/' . $a), ['class' => 'inline-block']); ?>
+                      <?php if ($a === 'chased') { ?><input name="note" class="form-control input-sm inline-block" style="width:150px" placeholder="قال إيه؟"><?php } ?>
+                      <button class="btn btn-<?= $b[1]; ?> btn-xs"><?= $b[0]; ?></button>
+                    <?= form_close(); ?>
+                  <?php } ?>
+                  <details class="inline-block"><summary class="small text-muted">الغي</summary>
+                    <?= form_open(admin_url('dse_studio/rescue/' . $r['id'] . '/cancel'), ['class' => 'form-inline']); ?>
+                      <input name="note" class="form-control input-sm" placeholder="ليه؟ (العميل موقف النشر …)" required>
+                      <button class="btn btn-danger btn-xs">الغي</button>
+                    <?= form_close(); ?>
+                  </details>
+                </div>
+              <?php } ?>
+            </div>
+          <?php } ?>
+        </div></div>
         <div class="panel_s"><div class="panel-body">
           <h5 class="bold">آخر اللي نزل</h5>
           <?php if (!$recent) { ?><p class="text-muted">لسه مفيش</p><?php } ?>

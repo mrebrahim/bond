@@ -1358,7 +1358,7 @@ test('النص الأصلي زي ما كان · التعديل بيمشي على
     $h = render('messages', ['list' => $list]);
     restore_error_handler();
     file_put_contents(sys_get_temp_dir() . '/dse_messages.html', $h);
-    ok(substr_count($h, '<textarea name="body"') === 10 && strpos($h, 'تم حجز') !== false && strpos($h, 'DSE_SAMPLE') !== false && strpos($h, '{client_name}') !== false);
+    ok(substr_count($h, '<textarea name="body"') === 12 && strpos($h, 'تم حجز') !== false && strpos($h, 'DSE_SAMPLE') !== false && strpos($h, '{client_name}') !== false);
 });
 
 echo "\nصحة الواتساب:\n";
@@ -2178,6 +2178,128 @@ test('تفعيل على وعد دفع: نحجز ونصوّر قبل ما يدف�
     $ev = array_column($m->package_events($p), 'event');
     ok(in_array('promise', $ev, true) && in_array('promise_extend', $ev, true) && in_array('promise_kept', $ev, true), implode(',', $ev));
     ok(!array_filter($m->package_installments($p), function ($x) { return $x['state'] !== 'paid'; }), 'قسط الوعد مبقاش متأخر');
+    $m->fixed_time = strtotime('2026-11-02 10:00:00');
+});
+
+test('إنقاذ ميعاد الريل: مفيش تصوير ← تنبيه لمادونا ومارينا · سكربت للجروب · فويس ← ريل بيتخصم · مفيش فويس ← تصميم مبيتخصمش وبيقفل الميعاد · KPI مارينا', function () use ($m, $db, $k) {
+    global $OPTIONS, $STAFF;
+    $old_roles = $OPTIONS['dse_kpi_roles'] ?? null;
+    $OPTIONS['dse_kpi_roles'] = json_encode(['15' => 'content', '16' => 'account']);
+    $m->fixed_time = strtotime('2029-01-07 10:00:00'); // أحد
+    $k->fixed_time = $m->fixed_time;
+    $db->insert('tblclients', ['company' => 'د. رامي']); $c = $db->insert_id();
+    $m->save_client_wa($c, ['wa_group_jid' => '120363000000099@g.us']);
+    $p = $m->create_package($c, 'Pro', 8000, '2029-01-01', 30, ['reel' => 8, 'design' => 0.5]);
+    $m->record_payment($p, 8000, '2029-01-01');
+    $m->save_publish_slots($c, [2 => 'reel', 4 => 'reel']); // التلات والخميس
+    $new = $m->check_slot_rescue();
+    $rs  = $m->rescues($c, true);
+    ok(count($rs) === 1 && $rs[0]['slot_day'] === '2029-01-09' && $rs[0]['deadline'] === '2029-01-08', 'الخميس لسه بعد 3 أيام: ' . json_encode(array_column($rs, 'slot_day')));
+    ok(count($new) === 2);
+    ok(!$m->check_slot_rescue(), 'مبيتكررش');
+    $m->fixed_time = strtotime('2029-01-08 10:00:00');
+    $m->check_slot_rescue();
+    $rs = $m->rescues($c, true);
+    ok(count($rs) === 2 && $rs[1]['slot_day'] === '2029-01-11');
+    $keys = array_column(q('SELECT alert_key FROM tbldse_alerts WHERE clientid = ?', [$c]), 'alert_key');
+    ok(count(array_keys($keys, 'rescue_script')) === 2 && count(array_keys($keys, 'rescue_chase')) >= 2, implode(',', $keys));
+    ok($m->rescue_chase_ids() === [16], 'التنبيه لمارينا من دور الـ KPI');
+    // مادونا بتبعت السكربت · مارينا بتكلمه
+    $STAFF = 15; $m->rescue_action($rs[0]['id'], 'send_script', ['title' => '3 أخطاء', 'body' => 'أول خطأ…']);
+    $ob = q("SELECT body, manual FROM tbldse_wa_outbox WHERE clientid = ? AND msg_key = 'voice_request'", [$c]);
+    ok(count($ob) === 1 && strpos($ob[0]['body'], 'أول خطأ') !== false && strpos($ob[0]['body'], 'الأربع') === false && (int) $ob[0]['manual'] === 1, $ob[0]['body'] ?? '');
+    $STAFF = 16; $m->rescue_action($rs[0]['id'], 'chased', ['note' => 'هيبعت بالليل']);
+    $m->rescue_action($rs[0]['id'], 'voice');
+    ok($m->rescue($rs[0]['id'])['status'] === 'voice');
+    ok(!q("SELECT id FROM tbldse_alerts WHERE dedupe_key LIKE ? AND handled_at IS NULL", ['rescue:' . $rs[0]['id'] . ':%']), 'تنبيهات الميعاد اتقفلت');
+    // يوم التلات: مادونا بتنزّل الريل على الفويس ← بيتخصم ريل
+    $m->fixed_time = strtotime('2029-01-09 18:00:00');
+    $before = $m->balance($p)['reel']['used'];
+    $STAFF = 15; $pid = $m->publish_post($c, 'reel', 'https://instagram.com/p/v1');
+    ok($m->balance($p)['reel']['used'] == $before + 1, 'ريل الفويس اتخصم');
+    ok(q('SELECT source FROM tbldse_posts WHERE id = ?', [$pid])[0]['source'] === 'voice');
+    $x = $m->rescue($rs[0]['id']);
+    ok($x['status'] === 'done' && $x['outcome'] === 'reel_voice' && (int) $x['post_id'] === $pid);
+    // الخميس: محدش بعت ← يوم الأربع آخر يوم ← تنبيه · الخميس ← تصميم
+    $m->fixed_time = strtotime('2029-01-10 09:00:00');
+    $m->check_slot_rescue();
+    ok((bool) q("SELECT id FROM tbldse_alerts WHERE dedupe_key = ?", ['rescue:' . $rs[1]['id'] . ':last']), 'تنبيه آخر يوم');
+    $m->fixed_time = strtotime('2029-01-11 09:00:00');
+    $m->check_slot_rescue();
+    ok($m->rescue($rs[1]['id'])['status'] === 'design');
+    ok((bool) q("SELECT id FROM tbldse_alerts WHERE dedupe_key = ? AND priority = 'urgent'", ['rescue:' . $rs[1]['id'] . ':design']));
+    $dbefore = $m->balance($p)['design']['used'];
+    $did = $m->publish_post($c, 'design', 'https://instagram.com/p/d1');
+    ok($m->balance($p)['design']['used'] == $dbefore, 'التصميم البديل مااتخصمش');
+    ok(q('SELECT source FROM tbldse_posts WHERE id = ?', [$did])[0]['source'] === 'sub');
+    $due = array_values(array_filter($m->due_today(), function ($d) use ($c) { return (int) $d['clientid'] === $c; }));
+    ok($due && $due[0]['done'], 'ميعاد الريل اتقفل بالتصميم');
+    ok($m->rescue($rs[1]['id'])['outcome'] === 'design');
+    // KPI مارينا: الأول فويس = 1 · التاني مبعتش بس هي كلّمته بعد ما الإنقاذ اتفتح (يوم 8) = نص ← 75%
+    $k->fixed_time = strtotime('2029-01-12 10:00:00'); $m->fixed_time = $k->fixed_time;
+    $r = $k->compute(16, '2029-01')['metrics']['rescue'] ?? null;
+    ok($r && abs($r['score'] - 75) < 0.01, json_encode($r, JSON_UNESCAPED_UNICODE));
+    $STAFF = 1;
+    $html = render('publishing', ['clients' => [], 'recent' => [], 'selected' => 0, 'due' => [], 'rescues' => $m->rescues()]);
+    ok(strpos($html, 'مواعيد ريل محتاجة إنقاذ') !== false && strpos($html, 'تصميم بدل الريل') !== false);
+    $OPTIONS['dse_kpi_roles'] = $old_roles;
+    $m->fixed_time = strtotime('2026-11-02 10:00:00');
+});
+
+test('متابعة التحصيل: ملخص لمارينا (إيميل + جرس + واتساب لرقمها) · بيسيب يومين شغل ويفكّر · الجمعة والسبت وبرا 9-5 مفيش · المد بيسكّت لحد ميعاده ويفكّر يومها · رسالة بروفيشنال للعميل', function () use ($m, $db, &$sent) {
+    global $OPTIONS;
+    $keep = [$OPTIONS['dse_wa_enabled'] ?? null, $OPTIONS['dse_kpi_roles'] ?? null];
+    update_option('dse_wa_enabled', '1');
+    $OPTIONS['dse_kpi_roles'] = json_encode(['16' => 'account']);
+    if (!$db->field_exists('duedate', 'tblinvoices')) { $db->pdo->exec('ALTER TABLE tblinvoices ADD COLUMN duedate TEXT'); }
+    $db->insert('tblclients', ['company' => 'د. نادر']); $c = $db->insert_id();
+    $m->save_client_wa($c, ['wa_group_jid' => '120363000000077@g.us']);
+    $p = $m->create_package($c, 'Growth', 6000, '2029-02-01', 30, ['reel' => 4]);
+    $db->insert('tblinvoices', ['clientid' => $c, 'total' => 6000, 'status' => 1, 'number' => 321, 'date' => '2029-02-01', 'duedate' => '2029-02-05']); $inv = $db->insert_id();
+    $m->link_invoice($p, $inv);
+    $at = function ($cairo) use ($m) { $m->fixed_time = (new DateTime($cairo, new DateTimeZone('Africa/Cairo')))->getTimestamp(); };
+    $mine = function () use ($m, $inv) { return array_values(array_filter($m->collections(true), function ($x) use ($inv) { return (int) $x['id'] === $inv; })); };
+    $picked = function ($r) use ($inv) { return $r && in_array($inv, array_map('intval', array_column($r['items'], 'id')), true); };
+    $at('2029-02-04 08:30'); // الأحد قبل 9
+    ok($m->run_collections() === null, 'قبل الساعة 9 مفيش');
+    $at('2029-02-04 12:00');
+    $n0 = count($sent);
+    $r = $m->run_collections();
+    ok($picked($r), 'قبل الاستحقاق بيوم ← بيفكّر');
+    ok(strpos($r['text'], 'فاتورة INV-000321') !== false && strpos($r['text'], '6,000 ج.م') !== false && strpos($r['text'], 'باقة Growth') !== false, $r['text']);
+    ok(($r['wa']['201280738413'] ?? '') === 'sent' && count($sent) === $n0 + 1 && $sent[$n0]['number'] === '201280738413', 'واتساب لرقم مارينا');
+    $a = q('SELECT * FROM tbldse_alerts WHERE id = ?', [$r['alert']])[0];
+    ok($a['alert_key'] === 'collect_digest' && $a['handled_at'], 'الملخص في الجرس ومش بيستنى حد يقفله');
+    ok($m->collect_staff_ids() === [16]);
+    ok($m->run_collections() === null, 'مرة واحدة في اليوم');
+    $at('2029-02-05 10:00'); ok(!$picked($m->run_collections()), 'الاتنين: لسه');
+    $at('2029-02-06 10:00'); ok(!$picked($m->run_collections()), 'التلات: لسه (يومين)');
+    $at('2029-02-07 10:00'); ok($picked($m->run_collections()), 'الأربع: يفكّر تاني');
+    $at('2029-02-09 10:00'); ok($m->run_collections() === null, 'الجمعة أجازة');
+    $at('2029-02-10 10:00'); ok($m->run_collections() === null, 'السبت أجازة');
+    // مارينا بتدّيه مد لحد التلات
+    $at('2029-02-08 11:00');
+    throws(function () use ($m, $inv) { $m->collect_action($inv, 'snooze', ['until' => '2029-02-13']); }, 'اتفقتوا على إيه');
+    throws(function () use ($m, $inv) { $m->collect_action($inv, 'snooze', ['until' => '2029-04-01', 'note' => 'x']); }, 'أقصى مد');
+    $msg = $m->collect_action($inv, 'snooze', ['until' => '2029-02-13', 'note' => 'هيحوّل أول الأسبوع']);
+    ok(strpos($msg, 'لحد') !== false);
+    ok($mine()[0]['snoozed']);
+    $at('2029-02-11 10:00'); ok(!$picked($m->run_collections()), 'المد لسه مجاش');
+    $at('2029-02-12 10:00'); ok(!$picked($m->run_collections()));
+    $at('2029-02-13 10:00'); $r = $m->run_collections();
+    ok($picked($r) && strpos($r['text'], 'ميعاد المد اللي سجلتيه') !== false && strpos($r['text'], 'هيحوّل أول الأسبوع') !== false, 'يوم المد بيفكّرها');
+    // الرسالة للعميل
+    $m->collect_action($inv, 'send');
+    $ob = q("SELECT body FROM tbldse_wa_outbox WHERE clientid = ? AND msg_key = 'invoice_reminder'", [$c]);
+    ok($ob && strpos($ob[0]['body'], 'INV-000321') !== false && strpos($ob[0]['body'], 'كان ميعاد استحقاقها') !== false && strpos($ob[0]['body'], 'صورة التحويل') !== false, $ob[0]['body'] ?? '');
+    $m->collect_action($inv, 'contacted', ['note' => 'هيدفع بكرة']);
+    ok($mine()[0]['state']['last_contact_note'] === 'هيدفع بكرة');
+    $html = render('collections', ['items' => $m->collections(true), 'today' => '2029-02-13']);
+    ok(strpos($html, 'متأخرة') !== false && strpos($html, 'ابعتها لجروب العميل') !== false && strpos($html, 'السلام عليكم') !== false);
+    // اتدفعت ← خرجت من المتابعة
+    $db->insert('tblinvoicepaymentrecords', ['invoiceid' => $inv, 'amount' => 6000]);
+    ok(!$mine(), 'اتدفعت');
+    $OPTIONS['dse_wa_enabled'] = $keep[0]; $OPTIONS['dse_kpi_roles'] = $keep[1];
     $m->fixed_time = strtotime('2026-11-02 10:00:00');
 });
 

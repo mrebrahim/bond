@@ -1619,8 +1619,10 @@ class Dse_studio_model extends App_Model
         if (!isset(dse_post_types()[$type])) {
             throw new Exception('نوع البوست غلط');
         }
-        $pkg = $this->active_package($clientid);
-        if ($type === 'design') {
+        $pkg    = $this->active_package($clientid);
+        $rescue = in_array($type, ['reel', 'design'], true) ? $this->rescue_for_post($clientid, substr($when, 0, 10)) : null;
+        $source = $rescue && $type === 'design' ? 'sub' : ($rescue && $type === 'reel' && $rescue['status'] === 'voice' ? 'voice' : null);
+        if ($type === 'design' && $source !== 'sub') {
             try {
                 $pkg = $this->package_for($clientid, 'design', 1); // أي باقة شغالة فيها تصميم فاضل
             } catch (Exception $e) {
@@ -1635,11 +1637,24 @@ class Dse_studio_model extends App_Model
         $this->db->insert($this->tbl('dse_posts'), [
             'clientid' => (int) $clientid, 'package_id' => $pkg ? (int) $pkg['id'] : null, 'type' => $type,
             'title' => $title, 'post_url' => $post_url, 'published_by' => $this->staff_id(), 'published_at' => $when, 'scheduled' => $sched ? 1 : 0,
-            'shooter_id' => $type === 'design' || !(int) $shooter_id ? null : (int) $shooter_id, 'editor_id' => (int) $editor_id ?: null, 'rate_token' => $token,
+            'shooter_id' => $type === 'design' || $source === 'voice' || !(int) $shooter_id ? null : (int) $shooter_id, 'editor_id' => (int) $editor_id ?: null, 'rate_token' => $token,
+            'source' => $source,
         ]);
         $id = (int) $this->db->insert_id();
-        if ($type === 'design') {
+        if ($type === 'design' && $source !== 'sub') {
             $this->add_usage($pkg['id'], 'design', 1, 'post', null, $id);
+        }
+        if ($source === 'voice') { // ريل على فويس العميل ← بيتخصم ريل (مفيش جلسة تصوير خصمته)
+            try {
+                $rp = $this->package_for($clientid, 'reel', 1);
+                $this->db->update($this->tbl('dse_posts'), ['package_id' => (int) $rp['id']], ['id' => $id]);
+                $this->add_usage($rp['id'], 'reel', 1, 'post', null, $id, 'ريل على فويس العميل (إنقاذ ميعاد ' . dse_day($rescue['slot_day']) . ')');
+            } catch (Exception $e) {
+                // مفيش رصيد ريلز ← البوست بيتسجل عادي من غير خصم
+            }
+        }
+        if ($rescue) {
+            $this->finish_rescue($rescue, $type === 'design' ? 'design' : ($source === 'voice' ? 'reel_voice' : 'reel_film'), $id);
         }
         $feedback = $this->opt('dse_kpi_internal_rating', '1') === '1' && function_exists('site_url')
             ? site_url('dse_studio/rate/p/' . $token) // تقييم من السيستم ← بيتحسب في الـ KPI للمصوّر والمونتير
@@ -1654,6 +1669,453 @@ class Dse_studio_model extends App_Model
             $this->check_payment_due($pkg['id']);
         }
         return $id;
+    }
+
+    // =================================================================
+    // إنقاذ ميعاد الريل: العميل معندوش تصوير ← سكربت يسجّل عليه فويس ← وإلا تصميم بداله
+    // (علشان الميعاد ينزل دايمًا: مادونا ماتتحاسبش على عميل مصوّرش، ومارينا تزن عليه)
+    // =================================================================
+    public static function rescue_statuses()
+    {
+        return ['open' => '⏳ مستني فويس أو تصوير', 'voice' => '🎙 الفويس وصل — اعمل الريل', 'filmed' => '🎬 صوّر / هيصوّر', 'design' => '🎨 نزّل تصميم بدل الريل',
+            'done' => '✅ نزل', 'cancelled' => 'اتلغى'];
+    }
+
+    public function rescue($id)
+    {
+        $this->ensure_renewal_columns();
+        $r = $this->row('SELECT * FROM ' . $this->tbl('dse_slot_rescue') . ' WHERE id = ?', [(int) $id]);
+        if (!$r) {
+            throw new Exception('الميعاد ده مش موجود');
+        }
+        return $r;
+    }
+
+    /** المواعيد اللي محتاجة إنقاذ (المفتوحة + آخر أسبوع) */
+    public function rescues($clientid = null, $open_only = false)
+    {
+        $this->ensure_renewal_columns();
+        if (!$this->db->table_exists($this->tbl('dse_slot_rescue'))) {
+            return [];
+        }
+        $w = $open_only ? "r.status IN ('open','voice','filmed','design')" : "(r.status IN ('open','voice','filmed','design') OR r.slot_day >= ?)";
+        $a = $open_only ? [] : [date('Y-m-d', $this->t() - 7 * 86400)];
+        if ($clientid) {
+            $w .= ' AND r.clientid = ?';
+            $a[] = (int) $clientid;
+        }
+        $rows = $this->rows('SELECT r.*, ' . $this->name_sql('c') . ' AS company FROM ' . $this->tbl('dse_slot_rescue') . ' r JOIN ' . $this->tbl('clients') . ' c ON c.userid = r.clientid WHERE ' . $w . ' ORDER BY r.slot_day, company', $a);
+        foreach ($rows as &$r) {
+            // سكربت من كالندر المحتوى قريب من يوم الريل (لو موجود) ← بيتملى في فورم "ابعت السكربت"
+            $r['script'] = null;
+            if ($this->has_table('dse_content_items')) {
+                $best = null;
+                foreach ($this->rows('SELECT topic, script, publish_date FROM ' . $this->tbl('dse_content_items') . " WHERE clientid = ? AND publish_date BETWEEN ? AND ? AND script IS NOT NULL AND script <> ''",
+                    [$r['clientid'], date('Y-m-d', strtotime($r['slot_day'] . ' -7 days')), date('Y-m-d', strtotime($r['slot_day'] . ' +7 days'))]) as $ci) {
+                    $gap = abs(strtotime($ci['publish_date']) - strtotime($r['slot_day']));
+                    if (!$best || $gap < $best[0]) {
+                        $best = [$gap, $ci];
+                    }
+                }
+                $r['script'] = $best ? $best[1] : null;
+            }
+        }
+        unset($r);
+        return $rows;
+    }
+
+    private function has_table($t)
+    {
+        return $this->db->table_exists($this->tbl($t));
+    }
+
+    /** مين بيزن على العميل (مارينا): الإعداد · وإلا دور "متابعة العملاء" في الـ KPI · وإلا تنبيهات المحتوى */
+    public function rescue_chase_ids()
+    {
+        $ids = array_filter(array_map('intval', preg_split('/[\s,;]+/', (string) $this->opt('dse_rescue_chase_ids', ''))));
+        if (!$ids) {
+            $roles = json_decode((string) $this->opt('dse_kpi_roles', ''), true) ?: [];
+            $ids   = array_map('intval', array_keys(array_filter($roles, function ($r) { return $r === 'account'; })));
+        }
+        return $ids;
+    }
+
+    /** الـ cron (يومي): يفتح إنقاذ لمواعيد الريل الجاية اللي مفيش ليها تصوير جاهز، ويحرّك المفتوح (آخر يوم للفويس ← تصميم) */
+    public function check_slot_rescue()
+    {
+        $this->ensure_renewal_columns();
+        if (!$this->has_table('dse_slot_rescue')) {
+            return [];
+        }
+        $new  = [];
+        $days = max(1, (int) $this->opt('dse_rescue_days', 3));
+        $add  = function ($id) use (&$new) { if ($id) { $new[] = $id; } };
+        // 1) مواعيد جديدة محتاجة إنقاذ
+        foreach ($this->content_runway() as $r) {
+            if ($r['type'] !== 'reel' || !$r['from_schedule'] || $r['reels_left'] <= 0) {
+                continue;
+            }
+            $stock = $r['ready'];
+            for ($d = 0; $d <= $days; $d++) {
+                $day = date('Y-m-d', strtotime($this->today() . ' +' . $d . ' days'));
+                if (($r['slots'][(int) date('w', strtotime($day))] ?? null) !== 'reel' || $this->posted_on($r['clientid'], 'reel', $day)) {
+                    continue;
+                }
+                if ($stock > 0) {
+                    $stock--;
+                    continue;
+                }
+                if ($r['next_session'] && substr($r['next_session'], 0, 10) < $day) {
+                    continue; // جاي يصوّر قبل الميعاد
+                }
+                if ($this->row('SELECT id FROM ' . $this->tbl('dse_slot_rescue') . ' WHERE clientid = ? AND slot_day = ?', [$r['clientid'], $day])) {
+                    continue;
+                }
+                $deadline = max($this->today(), date('Y-m-d', strtotime($day . ' -1 day')));
+                $this->db->insert($this->tbl('dse_slot_rescue'), ['clientid' => $r['clientid'], 'slot_day' => $day, 'deadline' => $deadline, 'status' => 'open', 'created_at' => $this->now()]);
+                $rid = (int) $this->db->insert_id();
+                $add($this->add_alert($r['clientid'], 'rescue_script', 'rescue:' . $rid . ':script',
+                    $r['company'] . ' — ميعاد ريل ' . dse_day($day) . ' ومفيش تصوير جاهز 🎙' . "\n"
+                    . 'ابعتله سكربت يسجّل عليه فويس (من "نزل على السوشيال" ← مواعيد محتاجة إنقاذ) — آخر ميعاد للفويس ' . dse_day($deadline) . '.' . "\n"
+                    . 'لو الفويس مجاش: نزّل تصميم بدل الريل (مش بيتخصم من رصيده) والميعاد بيتحسبلك.'));
+                $add($this->add_alert($r['clientid'], 'rescue_chase', 'rescue:' . $rid . ':chase',
+                    $r['company'] . ' — زنّي عليه 📞 ميعاد الريل ' . dse_day($day) . ' ومعندوش تصوير.' . "\n"
+                    . 'يا يحجز ييجي يصوّر قبلها، يا يسجّل الفويس على السكربت اللي هيوصله لحد ' . dse_day($deadline) . '.' . "\n"
+                    . 'لو مبعتش هينزل تصميم بدل الريل — ومؤشر "الريل نزل ريل" بيتحسب على كده (دوسي "📞 كلّمته" بعد ما تكلميه).'));
+            }
+        }
+        // 2) المفتوح: صوّر؟ · آخر يوم للفويس · يوم الريل ومفيش فويس ← تصميم
+        foreach ($this->rows('SELECT * FROM ' . $this->tbl('dse_slot_rescue') . " WHERE status = 'open'") as $x) {
+            $c = $this->client($x['clientid']);
+            if ($this->row('SELECT id FROM ' . $this->tbl('dse_sessions') . " WHERE clientid = ? AND ((status = 'done' AND start_at >= ?) OR (status = 'booked' AND start_at < ?)) LIMIT 1", [$x['clientid'], $x['created_at'], $x['slot_day'] . ' 00:00:00'])) {
+                $this->set_rescue($x, 'filmed', 'العميل صوّر / حجز قبل الميعاد');
+                continue;
+            }
+            if ($this->today() >= $x['slot_day']) {
+                $this->set_rescue($x, 'design', 'الفويس مجاش لحد يوم الريل');
+                $add($this->add_alert($x['clientid'], 'rescue_design', 'rescue:' . $x['id'] . ':design',
+                    $c['company'] . ' — مفيش فويس ولا تصوير 🎨 نزّلي تصميم بدل ريل ' . dse_day($x['slot_day']) . '.' . "\n" . 'سجّليه عادي كتصميم في "نزل على السوشيال" — مش هيتخصم من رصيد تصميماته والميعاد بيتحسبلك.', 'urgent'));
+            } elseif ($this->today() >= $x['deadline']) {
+                $add($this->add_alert($x['clientid'], 'rescue_chase', 'rescue:' . $x['id'] . ':last',
+                    $c['company'] . ' — النهارده آخر يوم للفويس 🎙 (ريل ' . dse_day($x['slot_day']) . ')' . ($x['voice_at'] ? '' : ' ولسه مبعتش') . ' — كلّميه دلوقتي.', 'urgent'));
+            }
+        }
+        return $new;
+    }
+
+    /** حركة على الميعاد: send_script · chased · voice · filmed · design · cancel */
+    public function rescue_action($id, $action, array $in = [])
+    {
+        $x = $this->rescue($id);
+        if (in_array($x['status'], ['done', 'cancelled'], true)) {
+            throw new Exception('الميعاد ده اتقفل خلاص');
+        }
+        $note = trim((string) ($in['note'] ?? ''));
+        switch ($action) {
+            case 'send_script':
+                $body = trim((string) ($in['body'] ?? ''));
+                if ($body === '') {
+                    throw new Exception('اكتب السكربت اللي هيسجّل عليه');
+                }
+                $c = $this->client($x['clientid']);
+                $this->queue_wa($x['clientid'], 'voice_request', 'voice_request:' . $x['id'] . ':' . $this->t(), [
+                    'client_name' => $c['company'], 'slot_day' => $x['slot_day'], 'deadline' => $x['deadline'], 'title' => trim((string) ($in['title'] ?? '')), 'body' => $body,
+                ], true);
+                $this->db->update($this->tbl('dse_slot_rescue'), ['script_sent_at' => $this->now(), 'script_sent_by' => $this->staff_id()], ['id' => $x['id']]);
+                $this->close_rescue_alerts($x['id'], 'script', 'السكربت اتبعت للجروب');
+                return '📨 السكربت اتبعت لجروب العميل — آخر ميعاد للفويس ' . dse_day($x['deadline']);
+            case 'chased':
+                $this->db->update($this->tbl('dse_slot_rescue'), ['chased_at' => $this->now(), 'chased_by' => $this->staff_id(), 'note' => $note !== '' ? mb_substr($note, 0, 255) : $x['note']], ['id' => $x['id']]);
+                $this->close_rescue_alerts($x['id'], 'chase', 'كلّمته' . ($note !== '' ? ': ' . $note : ''));
+                $this->close_rescue_alerts($x['id'], 'last', 'كلّمته' . ($note !== '' ? ': ' . $note : ''));
+                return '📞 اتسجل إنك كلّمته';
+            case 'voice':
+                $this->db->update($this->tbl('dse_slot_rescue'), ['voice_at' => $this->now()], ['id' => $x['id']]);
+                $this->set_rescue($x, 'voice', 'الفويس وصل');
+                return '🎙 الفويس وصل — اعمل عليه الريل ونزّله كريل عادي (بيتخصم ريل من رصيده)';
+            case 'filmed':
+                $this->set_rescue($x, 'filmed', 'هيصوّر / صوّر' . ($note !== '' ? ': ' . $note : ''));
+                return '🎬 اتسجل إنه هيصوّر';
+            case 'design':
+                $this->set_rescue($x, 'design', 'تصميم بدل الريل' . ($note !== '' ? ': ' . $note : ''));
+                return '🎨 تمام — نزّل تصميم يوم ' . dse_day($x['slot_day']) . ' (مش هيتخصم من رصيد التصميمات)';
+            case 'cancel':
+                if ($note === '') {
+                    throw new Exception('اكتب ليه بتلغيه');
+                }
+                $this->db->update($this->tbl('dse_slot_rescue'), ['status' => 'cancelled', 'note' => mb_substr($note, 0, 255), 'resolved_at' => $this->now()], ['id' => $x['id']]);
+                $this->close_rescue_alerts($x['id'], null, 'اتلغى: ' . $note);
+                return 'الميعاد اتشال من الإنقاذ';
+        }
+        throw new Exception('حركة غلط');
+    }
+
+    private function set_rescue(array $x, $status, $why)
+    {
+        $this->db->update($this->tbl('dse_slot_rescue'), ['status' => $status], ['id' => $x['id']]);
+        if (in_array($status, ['voice', 'filmed'], true)) {
+            $this->close_rescue_alerts($x['id'], null, $why);
+        } elseif ($status === 'design') {
+            foreach (['script', 'chase', 'last'] as $k) {
+                $this->close_rescue_alerts($x['id'], $k, $why);
+            }
+        }
+    }
+
+    /** إنقاذ مفتوح للعميل في اليوم ده (أو قبله بيومين لو اتأخر) */
+    private function rescue_for_post($clientid, $day)
+    {
+        if (!$this->has_table('dse_slot_rescue')) {
+            return null;
+        }
+        return $this->row('SELECT * FROM ' . $this->tbl('dse_slot_rescue') . " WHERE clientid = ? AND status IN ('open','voice','filmed','design') AND slot_day BETWEEN ? AND ? ORDER BY slot_day LIMIT 1",
+            [(int) $clientid, date('Y-m-d', strtotime($day . ' -2 days')), $day]) ?: null;
+    }
+
+    private function finish_rescue(array $x, $outcome, $post_id)
+    {
+        $this->db->update($this->tbl('dse_slot_rescue'), ['status' => 'done', 'outcome' => $outcome, 'post_id' => (int) $post_id, 'resolved_at' => $this->now()], ['id' => $x['id']]);
+        $this->close_rescue_alerts($x['id'], null, ['design' => 'نزل تصميم بدل الريل', 'reel_voice' => 'نزل ريل على الفويس', 'reel_film' => 'نزل ريل'][$outcome]);
+    }
+
+    private function close_rescue_alerts($rid, $kind, $why)
+    {
+        $this->db->query('UPDATE ' . $this->tbl('dse_alerts') . ' SET handled_at = ?, handled_by = ?, resolution = ? WHERE handled_at IS NULL AND dedupe_key ' . ($kind ? '= ?' : 'LIKE ?'),
+            [$this->now(), $this->staff_id(), mb_substr($why, 0, 500), $kind ? 'rescue:' . (int) $rid . ':' . $kind : 'rescue:' . (int) $rid . ':%']);
+    }
+
+    // =================================================================
+    // متابعة التحصيل (مارينا): الفواتير اللي محتاجة تتحصل ← إيميل + جرس + واتساب
+    // كل كام يوم شغل · الجمعة والسبت أجازة · من 9 لـ 5 بتوقيت القاهرة · والمد بيفكّرها لما ميعاده ييجي
+    // =================================================================
+    /** الوقت بتوقيت القاهرة */
+    public function cairo($fmt)
+    {
+        $d = new DateTime('@' . $this->t());
+        $d->setTimezone(new DateTimeZone('Africa/Cairo'));
+        return $d->format($fmt);
+    }
+
+    private function weekend()
+    {
+        return array_map('intval', array_filter(explode(',', (string) ($this->opt('dse_kpi_weekend', '') ?: '5,6')), 'strlen'));
+    }
+
+    /** كام يوم شغل بين تاريخين (من غير الجمعة والسبت) */
+    private function workdays_between($a, $b)
+    {
+        $n = 0;
+        for ($t = strtotime($a . ' +1 day'); $t <= strtotime($b); $t += 86400) {
+            if (!in_array((int) date('w', $t), $this->weekend(), true)) {
+                $n++;
+            }
+        }
+        return $n;
+    }
+
+    public function collect_staff_ids()
+    {
+        $ids = array_filter(array_map('intval', preg_split('/[\s,;]+/', (string) $this->opt('dse_collect_staff_ids', ''))));
+        return $ids ?: $this->rescue_chase_ids();
+    }
+
+    /** الفواتير اللي عليها فلوس (متدفعتش / جزء / متأخرة) وميعادها جه أو قرّب — مع حالة المتابعة */
+    public function collections($all = false)
+    {
+        $this->ensure_renewal_columns();
+        $today  = $this->cairo('Y-m-d');
+        $before = max(0, (int) $this->opt('dse_collect_before_days', 2));
+        $out    = [];
+        $hasdue = $this->db->field_exists('duedate', $this->tbl('invoices'));
+        foreach ($this->rows('SELECT i.id, i.clientid, i.prefix, i.number, i.total, i.status, ' . ($hasdue ? 'COALESCE(i.duedate, i.date)' : 'i.date') . ' AS due, ' . $this->name_sql('c') . ' AS company
+              FROM ' . $this->tbl('invoices') . ' i JOIN ' . $this->tbl('clients') . ' c ON c.userid = i.clientid WHERE i.status IN (1,3,4) ORDER BY due, i.id') as $i) {
+            $left = round((float) $i['total'] - $this->invoice_paid_amount($i['id']), 2);
+            if ($left <= 0.5 || !$i['due']) {
+                continue;
+            }
+            $due = substr($i['due'], 0, 10);
+            if (!$all && $due > date('Y-m-d', strtotime($today . ' +' . $before . ' days'))) {
+                continue;
+            }
+            $st  = $this->row('SELECT * FROM ' . $this->tbl('dse_collect') . ' WHERE invoice_id = ?', [(int) $i['id']]) ?: [];
+            $pk  = $this->row('SELECT p.name, p.start_date, p.end_date FROM ' . $this->tbl('dse_package_invoices') . ' x JOIN ' . $this->tbl('dse_packages') . ' p ON p.id = x.package_id WHERE x.invoice_id = ? LIMIT 1', [(int) $i['id']]);
+            $late = (int) round((strtotime($today) - strtotime($due)) / 86400);
+            $snz  = $st['snooze_until'] ?? null;
+            $out[] = $i + [
+                'left' => $left, 'due' => $due, 'late' => $late, 'state' => $st, 'package' => $pk ?: null,
+                'code' => trim(($i['prefix'] ?? '') . str_pad((string) $i['number'], 6, '0', STR_PAD_LEFT)),
+                'snoozed' => $snz && $snz > $today, 'snooze_due' => $snz && $snz <= $today,
+            ];
+            $out[count($out) - 1]['msg'] = $this->collect_client_text($out[count($out) - 1]);
+        }
+        return $out;
+    }
+
+    /** نص سطر الفاتورة في الملخص */
+    public function collect_line(array $x)
+    {
+        $when = $x['late'] > 0 ? 'متأخرة ' . $x['late'] . ' يوم (استحقاقها كان ' . dse_day($x['due']) . ')' : ($x['late'] === 0 ? 'استحقاقها النهارده' : 'استحقاقها ' . dse_day($x['due']) . ' (بعد ' . -$x['late'] . ' يوم)');
+        $line = $x['company'] . ' — فاتورة ' . $x['code'] . ' · الباقي ' . dse_money($x['left']) . ' · ' . $when;
+        if ($x['snooze_due']) {
+            $line .= "\n   ⏰ ميعاد المد اللي سجلتيه (" . dse_day($x['state']['snooze_until']) . ') جه' . (!empty($x['state']['snooze_note']) ? ' — "' . $x['state']['snooze_note'] . '"' : '') . ' — كلّميه تاني';
+        }
+        if ($x['package']) {
+            $line .= "\n   باقة " . $x['package']['name'] . ' (' . dse_day($x['package']['start_date']) . ' ← ' . dse_day($x['package']['end_date']) . ')';
+        }
+        return $line;
+    }
+
+    /** رسالة العميل الجاهزة (بروفيشنال) — بتتبعت لجروبه أو تتنسخ */
+    public function collect_client_text(array $x)
+    {
+        return dse_wa_text('invoice_reminder', [
+            'client_name' => $x['company'], 'invoice' => $x['code'], 'amount' => $x['left'], 'due' => $x['due'], 'late' => (string) (int) ($x['late'] > 0),
+            'package_text' => $x['package'] ? 'الفاتورة دي لباقة ' . $x['package']['name'] . ' (' . dse_day($x['package']['start_date']) . ' ← ' . dse_day($x['package']['end_date']) . ').' : '',
+        ]);
+    }
+
+    /**
+     * الـ cron: مرة في اليوم في ساعات الشغل (القاهرة)، مش الجمعة والسبت.
+     * الفاتورة بتظهر في الملخص أول مرة، وبعدين كل (gap + 1) يوم شغل، أو يوم ما ميعاد المد يجي — والمتأجلة لسه ميعادها مجاش مبتظهرش.
+     * @return array ['alert' => id|null, 'items' => [...], 'text' => ..., 'wa' => [...]]
+     */
+    public function run_collections($force = false)
+    {
+        $this->ensure_renewal_columns();
+        if (!$force) {
+            if ($this->opt('dse_collect_enabled', '1') !== '1' || in_array((int) $this->cairo('w'), $this->weekend(), true)) {
+                return null;
+            }
+            [$h1, $h2] = array_map('intval', explode('-', (string) ($this->opt('dse_collect_hours', '') ?: '9-17')) + [1 => 17]);
+            $h = (int) $this->cairo('G');
+            if ($h < $h1 || $h >= $h2 || $this->opt('dse_collect_last_run', '') === $this->cairo('Y-m-d')) {
+                return null;
+            }
+        }
+        $today = $this->cairo('Y-m-d');
+        update_option('dse_collect_last_run', $today);
+        $gap   = max(0, (int) $this->opt('dse_collect_gap_days', 2));
+        $pick  = [];
+        foreach ($this->collections() as $x) {
+            if ($x['snoozed']) {
+                continue;
+            }
+            $last = !empty($x['state']['last_notified_at']) ? substr($x['state']['last_notified_at'], 0, 10) : null;
+            if ($last === $today) {
+                continue;
+            }
+            $snooze_hit = $x['snooze_due'] && (!$last || $last < $x['state']['snooze_until']);
+            if (!$last || $snooze_hit || $this->workdays_between($last, $today) > $gap) {
+                $pick[] = $x;
+            }
+        }
+        if (!$pick) {
+            return ['alert' => null, 'items' => [], 'text' => '', 'wa' => []];
+        }
+        $total = array_sum(array_column($pick, 'left'));
+        $lines = [];
+        foreach ($pick as $n => $x) {
+            $lines[] = ($n + 1) . ') ' . $this->collect_line($x);
+            $row = ['last_notified_at' => $this->now(), 'notify_count' => (int) ($x['state']['notify_count'] ?? 0) + 1];
+            if ($x['state']) {
+                $this->db->update($this->tbl('dse_collect'), $row, ['invoice_id' => (int) $x['id']]);
+            } else {
+                $this->db->insert($this->tbl('dse_collect'), $row + ['invoice_id' => (int) $x['id'], 'clientid' => (int) $x['clientid']]);
+            }
+        }
+        $url  = function_exists('admin_url') ? admin_url('dse_studio/collections') : '';
+        $text = '💵 متابعة التحصيل — ' . dse_day($today) . "\n"
+            . 'عندك ' . count($pick) . ' فاتورة محتاجة تحصيل (' . dse_money($total) . '):' . "\n\n" . implode("\n\n", $lines) . "\n\n"
+            . 'كلّمي كل عميل بذوق، وابعتيله الرسالة الجاهزة من صفحة التحصيل' . ($url ? ': ' . $url : '') . "\n"
+            . 'من هناك كمان تسجّلي إنك كلّمتيه، أو تدّيه مد لحد ' . max(1, (int) $this->opt('dse_collect_max_snooze', 7)) . ' أيام — ولما ميعاد المد ييجي هفكّرك.';
+        $aid = $this->add_alert(null, 'collect_digest', 'collect:' . $today, $text, 'normal');
+        if ($aid) {
+            $this->db->update($this->tbl('dse_alerts'), ['handled_at' => $this->now(), 'resolution' => 'ملخص التحصيل — اتبعت إيميل وواتساب'], ['id' => $aid]); // مش تنبيه بيستنى حد يقفله
+        }
+        return ['alert' => $aid ?: null, 'items' => $pick, 'text' => $text, 'wa' => $this->send_staff_wa('collect', $text)];
+    }
+
+    /** واتساب لرقم موظف (مش جروب عميل) — بيتسجل في الطابور كـ sent / failed */
+    public function send_staff_wa($key, $text)
+    {
+        $res = [];
+        foreach (dse_phone_list($this->opt('dse_collect_wa_numbers', '')) as $num) {
+            $row = ['clientid' => 0, 'msg_key' => 'staff_' . $key, 'dedupe_key' => 'staff_' . $key . ':' . $num . ':' . $this->cairo('Y-m-d'), 'destination' => $num,
+                'body' => $text, 'manual' => 1, 'created_by' => $this->staff_id(), 'created_at' => $this->now()];
+            if ($this->row('SELECT id FROM ' . $this->tbl('dse_wa_outbox') . ' WHERE dedupe_key = ?', [$row['dedupe_key']])) {
+                continue;
+            }
+            try {
+                if ($this->opt('dse_wa_enabled', '0') !== '1' || !$this->evo || !$this->evo->configured()) {
+                    throw new Exception('واتساب السيستم مش متوصل');
+                }
+                $this->evo->send_text($num, $text);
+                $row += ['status' => 'sent', 'sent_at' => $this->now()];
+            } catch (Exception $e) {
+                $row += ['status' => 'failed', 'error' => mb_substr($e->getMessage(), 0, 500)];
+            }
+            $this->db->insert($this->tbl('dse_wa_outbox'), $row);
+            $res[$num] = $row['status'];
+        }
+        return $res;
+    }
+
+    /** send (رسالة للجروب) · contacted (كلّمته) · snooze (مد لحد يوم) · unsnooze */
+    public function collect_action($invoice_id, $action, array $in = [])
+    {
+        $this->ensure_renewal_columns();
+        $x = null;
+        foreach ($this->collections(true) as $c) {
+            if ((int) $c['id'] === (int) $invoice_id) {
+                $x = $c;
+            }
+        }
+        if (!$x) {
+            throw new Exception('الفاتورة دي اتدفعت أو مش موجودة');
+        }
+        $note = trim((string) ($in['note'] ?? ''));
+        $set  = function (array $row) use ($x) {
+            if ($x['state']) {
+                $this->db->update($this->tbl('dse_collect'), $row, ['invoice_id' => (int) $x['id']]);
+            } else {
+                $this->db->insert($this->tbl('dse_collect'), $row + ['invoice_id' => (int) $x['id'], 'clientid' => (int) $x['clientid']]);
+            }
+        };
+        $contact = ['last_contact_at' => $this->now(), 'last_contact_by' => $this->staff_id()];
+        switch ($action) {
+            case 'send':
+                $this->queue_wa($x['clientid'], 'invoice_reminder', 'invoice_reminder:' . $x['id'] . ':' . $this->t(), [
+                    'client_name' => $x['company'], 'invoice' => $x['code'], 'amount' => $x['left'], 'due' => $x['due'], 'late' => (string) (int) ($x['late'] > 0),
+                    'package_text' => $x['package'] ? 'الفاتورة دي لباقة ' . $x['package']['name'] . ' (' . dse_day($x['package']['start_date']) . ' ← ' . dse_day($x['package']['end_date']) . ').' : '',
+                ], true);
+                $set($contact + ['last_sent_at' => $this->now(), 'last_contact_note' => 'رسالة التذكير اتبعتت للجروب']);
+                return '📨 رسالة التذكير اتبعتت لجروب ' . $x['company'];
+            case 'contacted':
+                $set($contact + ['last_contact_note' => $note !== '' ? mb_substr($note, 0, 255) : 'كلّمته']);
+                return '📞 اتسجل إنك كلّمته';
+            case 'snooze':
+                $until = (string) ($in['until'] ?? '');
+                if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $until)) {
+                    throw new Exception('اختار هيدفع يوم كام');
+                }
+                $today = $this->cairo('Y-m-d');
+                $max   = function_exists('is_admin') && is_admin() ? 30 : max(1, (int) $this->opt('dse_collect_max_snooze', 7));
+                if ($until <= $today) {
+                    throw new Exception('ميعاد المد لازم يبقى بعد النهارده');
+                }
+                if ($until > date('Y-m-d', strtotime($today . ' +' . $max . ' days'))) {
+                    throw new Exception('أقصى مد ' . $max . ' أيام' . ($max < 30 ? ' — لو أكتر من كده الأدمن يسجّله' : ''));
+                }
+                if ($note === '') {
+                    throw new Exception('اكتب اتفقتوا على إيه (هيدفع إزاي / ليه أجّل)');
+                }
+                $set($contact + ['snooze_until' => $until, 'snooze_note' => mb_substr($note, 0, 255), 'snoozed_by' => $this->staff_id(), 'snoozed_at' => $this->now(), 'last_contact_note' => 'مد لحد ' . dse_day($until) . ': ' . mb_substr($note, 0, 200)]);
+                return '⏰ اتسجل — مش هفكّرك بالفاتورة دي لحد ' . dse_day($until) . '، ويومها هفكّرك تكلّميه';
+            case 'unsnooze':
+                $set(['snooze_until' => null, 'snooze_note' => null]);
+                return 'المد اتشال — الفاتورة رجعت للمتابعة';
+        }
+        throw new Exception('حركة غلط');
     }
 
     /** العملاء اللي عندهم جروب أو باقة — للمودريشن */
@@ -3244,8 +3706,8 @@ class Dse_studio_model extends App_Model
     /** نزل النهارده بوست من النوع ده؟ */
     private function posted_on($clientid, $type, $day)
     {
-        return (bool) $this->row('SELECT id FROM ' . $this->tbl('dse_posts') . ' WHERE clientid = ? AND type = ? AND published_at >= ? AND published_at < ? LIMIT 1',
-            [(int) $clientid, $type, $day . ' 00:00:00', date('Y-m-d', strtotime($day . ' +1 day')) . ' 00:00:00']);
+        return (bool) $this->row('SELECT id FROM ' . $this->tbl('dse_posts') . " WHERE clientid = ? AND (type = ? OR (? = 'reel' AND source = 'sub')) AND published_at >= ? AND published_at < ? LIMIT 1",
+            [(int) $clientid, $type, $type, $day . ' 00:00:00', date('Y-m-d', strtotime($day . ' +1 day')) . ' 00:00:00']);
     }
 
     /**
@@ -3336,7 +3798,7 @@ class Dse_studio_model extends App_Model
                     continue;
                 }
                 $filmed    = (float) ($this->row('SELECT SUM(actual_qty) s FROM ' . $this->tbl('dse_sessions') . " WHERE clientid = ? AND status = 'done' AND type = ?", [$cid, $type])['s'] ?? 0);
-                $published = (int) ($this->row('SELECT COUNT(*) n FROM ' . $this->tbl('dse_posts') . ' WHERE clientid = ? AND type = ?', [$cid, $type])['n'] ?? 0);
+                $published = (int) ($this->row('SELECT COUNT(*) n FROM ' . $this->tbl('dse_posts') . " WHERE clientid = ? AND type = ? AND (source IS NULL OR source <> 'voice')", [$cid, $type])['n'] ?? 0); // ريل الفويس مش من التصوير
                 $recent    = (int) ($this->row('SELECT COUNT(*) n FROM ' . $this->tbl('dse_posts') . ' WHERE clientid = ? AND type = ? AND published_at >= ?', [$cid, $type, $from])['n'] ?? 0);
                 $sched     = count(array_filter($slots, function ($t) use ($type) { return $t === $type; }));
                 // في الأسبوع: من مواعيد التنزيل، وإلا من آخر 4 أسابيع، وإلا الافتراضي (للريلز) / حلقة في الأسبوع (للبودكاست)
@@ -3635,10 +4097,11 @@ class Dse_studio_model extends App_Model
                 'dse_content_items' => ['viral', 'views']]);
             dse_studio_add_missing_columns(['dse_clients' => ['specialty', 'specialty_other']]); // 1.9.5
             dse_studio_add_missing_columns(['dse_packages' => ['promise_date', 'promise_target', 'promise_note', 'promise_inst_id']]); // 2.6.0 وعد الدفع
+            dse_studio_add_missing_columns(['dse_posts' => ['source']]); // 2.7.0 إنقاذ الميعاد
             dse_studio_add_missing_columns(['dse_posts' => ['shooter_id', 'editor_id', 'rate_token']]); // 2.0.0 KPI
             dse_studio_add_missing_columns(['dse_content_plans' => ['review_status', 'due_date', 'requested_at', 'request_reason', 'submitted_at', 'reviewed_at', 'reviewed_by', 'review_note', 'task_id']]); // 2.2.0
             $CI = &get_instance();
-            foreach (['dse_publish_slots', 'dse_content_plans', 'dse_content_items', 'dse_package_services', 'dse_package_installments', 'dse_churn'] as $t) { // جداول اتضافت بعد كده
+            foreach (['dse_publish_slots', 'dse_content_plans', 'dse_content_items', 'dse_package_services', 'dse_package_installments', 'dse_churn', 'dse_slot_rescue', 'dse_collect'] as $t) { // جداول اتضافت بعد كده
                 if (is_object($CI) && isset($CI->db) && !$CI->db->table_exists($this->tbl($t))) {
                     foreach (dse_studio_create_sql($t, dse_studio_schema()[$t], db_prefix(), ($CI->db->dbdriver ?? 'mysqli') === 'sqlite' ? 'sqlite' : 'mysql', 'utf8mb4') as $sql) {
                         $CI->db->query($sql);

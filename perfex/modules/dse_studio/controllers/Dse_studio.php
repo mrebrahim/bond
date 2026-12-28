@@ -773,7 +773,49 @@ class Dse_studio extends AdminController
         $data['recent']  = $this->dse_studio_model->recent_posts(40);
         $data['selected'] = (int) $this->input->get('client');
         $data['due']      = $this->dse_studio_model->due_today();
+        $data['rescues']  = $this->dse_studio_model->rescues();
         $this->load->view('publishing', $data);
+    }
+
+    /** متابعة التحصيل: الفواتير اللي عليها فلوس · رسالة جاهزة للعميل · كلّمته · مد */
+    public function collections()
+    {
+        $this->need('view');
+        $m = $this->dse_studio_model;
+        if ($this->input->post('run_now') && is_admin()) {
+            $this->act('view', function () use ($m) {
+                $r = $m->run_collections(true);
+                if ($r && $r['alert']) {
+                    $m->new_alerts[] = $r['alert'];
+                }
+                return $r && $r['items'] ? 'الملخص اتبعت (' . count($r['items']) . ' فاتورة) — إيميل وجرس' . ($r['wa'] ? ' وواتساب: ' . implode(' · ', array_map(function ($k, $v) { return $k . ' ' . ($v === 'sent' ? '✅' : '❌'); }, array_keys($r['wa']), $r['wa'])) : '') : 'مفيش فواتير ميعاد تذكيرها جه النهارده';
+            }, admin_url('dse_studio/collections'));
+            return;
+        }
+        $data['title'] = _l('dse_menu_collect');
+        $data['items'] = $m->collections(true);
+        $data['today'] = $m->cairo('Y-m-d');
+        $this->load->view('collections', $data);
+    }
+
+    public function collect($invoice_id, $action)
+    {
+        $m = $this->dse_studio_model;
+        $this->act('view', function () use ($m, $invoice_id, $action) {
+            return $m->collect_action($invoice_id, $action, ['note' => $this->post('note'), 'until' => $this->post('until')]);
+        }, admin_url('dse_studio/collections'));
+    }
+
+    /** إنقاذ ميعاد ريل: send_script · chased · voice · filmed · design · cancel */
+    public function rescue($id, $action)
+    {
+        if (!$this->can_publish() && !staff_can('view', DSE_STUDIO_MODULE_NAME)) {
+            access_denied(DSE_STUDIO_MODULE_NAME);
+        }
+        $m = $this->dse_studio_model;
+        $this->act('view', function () use ($m, $id, $action) {
+            return $m->rescue_action($id, $action, ['body' => $this->post('body'), 'title' => $this->post('title'), 'note' => $this->post('note')]);
+        }, $this->post('back') === 'client' ? admin_url('dse_studio/client/' . (int) $m->rescue($id)['clientid']) : admin_url('dse_studio/publishing#rescue'), null, true);
     }
 
     public function publish($clientid = null)
