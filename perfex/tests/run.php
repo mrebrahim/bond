@@ -2527,6 +2527,10 @@ test('KPI مارينا 1.9.2: اللي فاضل من قبل الفترة بيت�
     ok(strpos($col('2032-05-05 10:00:00'), 'د. مأجّل') === false, 'لسه في ميعاد الوعد');
     ok(strpos($col('2032-05-06 10:00:00'), 'د. مأجّل: وعد يدفع 05/05 (الاستحقاق كان 20/04) ومدفعش — فاضل 1,000') !== false, $col('2032-05-06 10:00:00'));
     $m->fixed_time = $k->fixed_time;
+    // 1.9.7: فيديو نزل قبل الفترة ولسه رأي العميل ماتسجلش ← بيتحسب
+    $db->insert('tbldse_posts', ['clientid' => $c2, 'type' => 'reel', 'post_url' => 'https://x/cv-rate', 'published_at' => '2032-04-28 18:00:00']);
+    $rl = $call('m_ratings_logged');
+    ok($rl['score'] !== null && strpos(implode(' ', $rl['items']), 'د. خلصان') !== false && strpos(implode(' ', $rl['items']), 'لسه ماتسجلش') !== false, json_encode($rl, JSON_UNESCAPED_UNICODE));
     // 1.9.3: اللي اتسجل عليه "مش هيجدد" أو واقف ← فلوسه مبتتحسبش عليها
     $m->set_renewal_status($c, 'lost');
     $k3 = new Dse_kpi_model(); $k3->db = $db; $k3->studio = $m; $k3->fixed_time = $k->fixed_time;

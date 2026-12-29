@@ -1187,9 +1187,13 @@ class Dse_kpi_model extends App_Model
             return $this->result(null, '');
         }
         $cut   = min($end . ' 23:59:59', date('Y-m-d H:i:s', $this->t() - 2 * 86400));
-        $start = max($start, $this->ratings_since()); // اللي نزل قبل بداية التقييمات مش محسوب
+        // 1.9.7: الفيديو اللي نزل قبل الفترة (لحد 30 يوم) ولسه رأي العميل ماتسجلش ← بيتحسب برضه
+        $from  = max(date('Y-m-d', strtotime($start . ' -30 days')), $this->ratings_since()); // اللي نزل قبل بداية التقييمات مش محسوب
         $posts = $this->rows('SELECT p.id, p.clientid, p.published_at, (SELECT MIN(r.created_at) FROM ' . $this->tbl('dse_kpi_ratings') . ' r WHERE r.post_id = p.id) AS rated_at
-            FROM ' . $this->tbl('dse_posts') . ' p WHERE p.published_at BETWEEN ? AND ?' . $this->not_repost() . ' ORDER BY p.published_at', [$start, $cut]);
+            FROM ' . $this->tbl('dse_posts') . ' p WHERE p.published_at BETWEEN ? AND ?' . $this->not_repost() . ' ORDER BY p.published_at', [$from, $cut]);
+        $posts = array_values(array_filter($posts, function ($p) use ($start) {
+            return $p['published_at'] >= $start || !$p['rated_at']; // اللي قبل الفترة واتسجل ← اتحسب عليها الشهر اللي فات
+        }));
         if (!$posts) {
             return $this->result(null, 'مفيش فيديوهات نزلت من يومين أو أكتر');
         }
