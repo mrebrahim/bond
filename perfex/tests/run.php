@@ -2258,6 +2258,9 @@ test('متابعة التحصيل: ملخص لمارينا (إيميل + جرس 
     $db->insert('tblinvoices', ['clientid' => $c, 'total' => 6000, 'status' => 1, 'number' => 321, 'date' => '2029-02-01', 'duedate' => '2029-02-05']); $inv = $db->insert_id();
     $m->link_invoice($p, $inv);
     $at = function ($cairo) use ($m) { $m->fixed_time = (new DateTime($cairo, new DateTimeZone('Africa/Cairo')))->getTimestamp(); };
+    $at('2029-02-01 12:00');
+    ok(!$m->collections(true) || !in_array($inv, array_map('intval', array_column($m->collections(true), 'id')), true), 'باقة لسه مادفعتش ← مش في التحصيل (في "محتاج يجدد")');
+    $m->record_payment($p, 3000, '2029-02-01'); // دفع النص ← الباقي محتاج يتحصل
     $mine = function () use ($m, $inv) { return array_values(array_filter($m->collections(true), function ($x) use ($inv) { return (int) $x['id'] === $inv; })); };
     $picked = function ($r) use ($inv) { return $r && in_array($inv, array_map('intval', array_column($r['items'], 'id')), true); };
     // اللي مايدخلش: عميل مالوش باقة · فاتورة قديمة مش على باقة لعميل شغال
@@ -2272,11 +2275,8 @@ test('متابعة التحصيل: ملخص لمارينا (إيميل + جرس 
     $r = $m->run_collections();
     ok($picked($r), 'قبل الاستحقاق بيوم ← بيفكّر');
     $ids = array_map('intval', array_column($r['items'], 'id'));
-    ok(!in_array($oi, $ids, true) && !in_array($oi2, $ids, true) && in_array($ni, $ids, true), 'عملاء الباقات الشغالين بس · والقديم مش على باقة مبيدخلش');
-    throws(function () use ($m, $ni) { $m->collect_action($ni, 'ignore'); }, 'ليه');
-    $m->collect_action($ni, 'ignore', ['note' => 'اتلغت']);
-    ok(!in_array($ni, array_map('intval', array_column($m->collections(true), 'id')), true), 'مش هتتحصل ← اتشالت');
-    ok(strpos($r['text'], 'فاتورة INV-000321') !== false && strpos($r['text'], '6,000 ج.م') !== false && strpos($r['text'], 'باقة Growth') !== false, $r['text']);
+    ok(!in_array($oi, $ids, true) && !in_array($oi2, $ids, true) && !in_array($ni, $ids, true), 'الباقي على الباقات بس · الفواتير اللي مش على باقة مبتدخلش');
+    ok(strpos($r['text'], 'فاتورة INV-000321') !== false && strpos($r['text'], '3,000 ج.م') !== false && strpos($r['text'], 'باقة Growth') !== false, $r['text']);
     ok(($r['wa']['201280738413'] ?? '') === 'sent' && count($sent) === $n0 + 1 && $sent[$n0]['number'] === '201280738413', 'واتساب لرقم مارينا');
     $a = q('SELECT * FROM tbldse_alerts WHERE id = ?', [$r['alert']])[0];
     ok($a['alert_key'] === 'collect_digest' && $a['handled_at'], 'الملخص في الجرس ومش بيستنى حد يقفله');
@@ -2319,6 +2319,8 @@ test('التجديد التلقائي: آخر يوم في الباقة ← با�
     update_option('dse_wa_enabled', '1');
     $OPTIONS['dse_kpi_roles'] = json_encode(['16' => 'account']);
     unset($OPTIONS['dse_autorenew_since'], $OPTIONS['dse_autorenew_last_run']);
+    ok($m->auto_renew(true) === [], 'التجديد التلقائي مقفول من 2.10.2');
+    $OPTIONS['dse_autorenew_enabled'] = '1';
     if (!$db->field_exists('duedate', 'tblinvoices')) { $db->pdo->exec('ALTER TABLE tblinvoices ADD COLUMN duedate TEXT'); }
     $at = function ($cairo) use ($m) { $m->fixed_time = (new DateTime($cairo, new DateTimeZone('Africa/Cairo')))->getTimestamp(); };
     $mk = function ($name, $start, $days) use ($m, $db, $at) {
@@ -2350,8 +2352,10 @@ test('التجديد التلقائي: آخر يوم في الباقة ← با�
     ok($ob && strpos($ob[0]['body'], 'Growth') !== false && strpos($ob[0]['body'], '6,000 ج.م') !== false && strpos($ob[0]['body'], '30/03') !== false && strpos($ob[0]['body'], '27/04') !== false, $ob[0]['body'] ?? '');
     $a = q('SELECT * FROM tbldse_alerts WHERE id = ?', [$r[0]['alert']])[0];
     ok($a['alert_key'] === 'renewal_invoice' && $a['handled_at'] && strpos($a['message'], 'اتجددت لوحدها') !== false && strpos($a['message'], 'واتساب الجروب') !== false, $a['message']);
-    $cc = $m->client_collections($c);
-    ok(count($cc) === 1 && (int) $cc[0]['id'] === (int) $inv['id'] && $cc[0]['on_package'] && $cc[0]['package']['name'] === 'Growth' && !$cc[0]['dup'], json_encode($cc));
+    ok(!$m->client_collections($c), 'التجديد اللي مادفعش مش في التحصيل');
+    $rw = array_values(array_filter($m->renew_watch(), function ($x) use ($c) { return $x['clientid'] === $c; }));
+    ok(count($rw) === 1 && $rw[0]['kind'] === 'pending' && $rw[0]['left'] == 6000 && strpos($rw[0]['text'], 'مستني الدفع') !== false, json_encode($rw));
+    ok(count($m->auto_renewed_pending()) === 1, 'ينفع ترجع فيه');
     ok(!$m->client_collections($c2) && !$m->client_collections($c3));
     ok(!q("SELECT 1 FROM tbldse_packages WHERE clientid IN (?, ?) AND status = 'pending'", [$c2, $c3]), '"مش هيجدد" والقديم مبيتجددوش');
     ok($m->auto_renew(true) === [], 'مرة واحدة بس');
@@ -2369,8 +2373,20 @@ test('التجديد التلقائي: آخر يوم في الباقة ← با�
     ok($m->auto_renew(true) === [], 'التجديد اتلغى ← مبيتعملش تاني');
     // فاتورة إيدوي مكررة لفاتورة مدفوعة ← تحذير
     $db->insert('tblinvoices', ['clientid' => $c, 'total' => 6000, 'status' => 1, 'number' => 9001, 'date' => '2029-03-30', 'duedate' => '2029-04-29']);
-    $cc = $m->client_collections($c);
-    ok(count($cc) === 1 && $cc[0]['dup'], json_encode($cc));
+    ok(!$m->client_collections($c), 'الفاتورة اللي اتعملت بإيدها ومش على باقة مش في التحصيل');
+    // الرجوع عن التجديد التلقائي: الباقة اللي مادفعتش بتبقى "ملغية" وفاتورتها "ملغية" (مفيش مسح)
+    [$c4, $p4] = $mk('د. رجوع', '2029-04-01', 29);
+    $at('2029-04-29 10:00');
+    $r4 = $m->auto_renew(true);
+    ok(count($r4) === 1, json_encode($r4));
+    ok(in_array((int) $r4[0]['package'], array_map('intval', array_column($m->auto_renewed_pending(), 'id')), true));
+    ok(strpos($m->undo_auto_renewals(), 'اتلغى') === 0);
+    ok($m->package($r4[0]['package'])['status'] === 'cancelled' && (int) q('SELECT status FROM tblinvoices WHERE id = ?', [$r4[0]['invoice']])[0]['status'] === 5 && $m->package($p4)['status'] !== 'cancelled', 'الباقة القديمة زي ما هي');
+    ok(!$m->auto_renewed_pending());
+    $at('2029-05-02 10:00');
+    $rw = array_values(array_filter($m->renew_watch(), function ($x) use ($c4) { return $x['clientid'] === $c4; }));
+    ok(count($rw) === 1 && $rw[0]['kind'] === 'ended' && strpos($rw[0]['text'], 'ومجددش') !== false, json_encode($rw));
+    $OPTIONS['dse_autorenew_enabled'] = '0';
     $OPTIONS['dse_wa_enabled'] = $keep[0]; $OPTIONS['dse_kpi_roles'] = $keep[1];
     $m->fixed_time = strtotime('2026-11-02 10:00:00');
 });

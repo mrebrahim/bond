@@ -435,7 +435,7 @@ function dse_studio_default_options()
         'dse_collect_max_snooze'   => '7',
         'dse_emergency_month_max'  => '4',  // 2.10.1 بوستات الطوارئ (ريل قديم / تصميم بدل الريل) في الشهر لكل عميل
         'dse_emergency_week_max'   => '1',  // وفي الأسبوع (من الأحد)
-        'dse_autorenew_enabled'    => '1',  // 2.8.0 آخر يوم في الباقة ← تتجدد لوحدها + فاتورة للعميل + تحصيل
+        'dse_autorenew_enabled'    => '0',  // 2.8.0 (مقفول من 2.10.2) آخر يوم في الباقة ← تتجدد لوحدها + فاتورة للعميل + تحصيل
         'dse_autorenew_before_days' => '0', // قبل نهاية الباقة بكام يوم
         'dse_autorenew_email'      => '1',  // الفاتورة تتبعت للعميل بإيميل Perfex
         'dse_autorenew_wa'         => '1',  // ورسالة لجروب الواتساب

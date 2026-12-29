@@ -797,8 +797,21 @@ class Dse_studio extends AdminController
         }
         $data['title'] = _l('dse_menu_collect');
         $data['items'] = $m->collections(true);
+        $data['renew'] = $m->renew_watch();
+        $data['auto']  = is_admin() ? $m->auto_renewed_pending() : [];
         $data['today'] = $m->cairo('Y-m-d');
         $this->load->view('collections', $data);
+    }
+
+    public function undo_auto_renewals()
+    {
+        if (!is_admin()) {
+            access_denied('dse_studio');
+        }
+        $m = $this->dse_studio_model;
+        $this->act('edit', function () use ($m) {
+            return $m->undo_auto_renewals();
+        }, admin_url('dse_studio/collections'), null, true);
     }
 
     public function collect($invoice_id, $action)

@@ -1974,29 +1974,16 @@ class Dse_studio_model extends App_Model
         $before = max(0, (int) $this->opt('dse_collect_before_days', 2));
         $out    = [];
         $hasdue = $this->db->field_exists('duedate', $this->tbl('invoices'));
-        // عملاء بوند الشغالين بس: باقة شغالة / مستنية دفع / خلصت من أقل من شهر (الباقات والتسويق)
-        $recent = date('Y-m-d', strtotime($today . ' -30 days'));
-        $live   = [];
-        foreach ($this->rows('SELECT DISTINCT clientid FROM ' . $this->tbl('dse_packages') . " WHERE historic = 0 AND (status IN ('pending','active') OR (status = 'expired' AND end_date >= ?))", [$recent]) as $r) {
-            $live[(int) $r['clientid']] = true;
-        }
-        // فواتير الباقات (المربوطة بباقة مش ملغية) + أي فاتورة تانية للعميل الشغال من آخر dse_collect_max_age يوم — القديم مبيتحصلش
+        // 2.10.2: الباقي على الباقات بس — باقة شغالة (أو خلصت من أقل من dse_collect_max_age يوم) واتدفع جزء وعليها الباقي.
+        // الفواتير اللي اتعملت في Perfex بإيدها ومش مربوطة بباقة مش هنا، والباقات اللي لسه مادفعتش (تجديد مستني) في "محتاج يجدد".
+        $recent = date('Y-m-d', strtotime($today . ' -' . max(7, (int) $this->opt('dse_collect_max_age', 60)) . ' days'));
         $pkginv = [];
-        foreach ($this->rows('SELECT x.invoice_id FROM ' . $this->tbl('dse_package_invoices') . ' x JOIN ' . $this->tbl('dse_packages') . " p ON p.id = x.package_id WHERE p.status <> 'cancelled' AND p.historic = 0 AND (p.status IN ('pending','active') OR p.end_date >= ?)", [$recent]) as $r) {
+        foreach ($this->rows('SELECT x.invoice_id FROM ' . $this->tbl('dse_package_invoices') . ' x JOIN ' . $this->tbl('dse_packages') . " p ON p.id = x.package_id WHERE p.historic = 0 AND (p.status = 'active' OR (p.status = 'expired' AND p.end_date >= ?))", [$recent]) as $r) {
             $pkginv[(int) $r['invoice_id']] = true;
-        }
-        $since = date('Y-m-d', strtotime($today . ' -' . max(7, (int) $this->opt('dse_collect_max_age', 60)) . ' days'));
-        $dead  = []; // فواتير باقات اتلغت
-        foreach ($this->rows('SELECT x.invoice_id FROM ' . $this->tbl('dse_package_invoices') . ' x JOIN ' . $this->tbl('dse_packages') . " p ON p.id = x.package_id WHERE p.status = 'cancelled'") as $r) {
-            $dead[(int) $r['invoice_id']] = true;
-        }
-        $paid = []; // الفواتير المدفوعة لكل عميل ← "شكلها مكررة"
-        foreach ($this->rows('SELECT id, clientid, prefix, number, total, date FROM ' . $this->tbl('invoices') . ' WHERE status = 2 AND date >= ?', [date('Y-m-d', strtotime($since . ' -15 days'))]) as $r) {
-            $paid[(int) $r['clientid']][] = $r;
         }
         foreach ($this->rows('SELECT i.id, i.clientid, i.prefix, i.number, i.total, i.status, i.date AS inv_date, ' . ($hasdue ? 'COALESCE(i.duedate, i.date)' : 'i.date') . ' AS due, ' . $this->name_sql('c') . ' AS company
               FROM ' . $this->tbl('invoices') . ' i JOIN ' . $this->tbl('clients') . ' c ON c.userid = i.clientid WHERE i.status IN (1,3,4) ORDER BY due, i.id') as $i) {
-            if (!isset($live[(int) $i['clientid']]) || (isset($dead[(int) $i['id']]) && !isset($pkginv[(int) $i['id']])) || (!isset($pkginv[(int) $i['id']]) && substr((string) $i['inv_date'], 0, 10) < $since)) {
+            if (!isset($pkginv[(int) $i['id']])) {
                 continue;
             }
             if ($this->row('SELECT id FROM ' . $this->tbl('dse_collect') . ' WHERE invoice_id = ? AND ignored = 1', [(int) $i['id']])) {
@@ -2015,14 +2002,6 @@ class Dse_studio_model extends App_Model
             $late = (int) round((strtotime($today) - strtotime($due)) / 86400);
             $snz  = $st['snooze_until'] ?? null;
             $dup  = null;
-            if (!isset($pkginv[(int) $i['id']])) { // مش على باقة: فيه فاتورة مدفوعة بنفس المبلغ قريبة منها؟
-                foreach ($paid[(int) $i['clientid']] ?? [] as $q) {
-                    if (abs((float) $q['total'] - (float) $i['total']) < 0.5 && abs(strtotime($q['date']) - strtotime(substr((string) $i['inv_date'], 0, 10))) <= 15 * 86400) {
-                        $dup = trim(($q['prefix'] ?? '') . str_pad((string) $q['number'], 6, '0', STR_PAD_LEFT));
-                        break;
-                    }
-                }
-            }
             $out[] = $i + [
                 'dup' => $dup, 'on_package' => isset($pkginv[(int) $i['id']]),
                 'left' => $left, 'due' => $due, 'late' => $late, 'state' => $st, 'package' => $pk ?: null,
@@ -2165,7 +2144,7 @@ class Dse_studio_model extends App_Model
     public function auto_renew($force = false)
     {
         $this->ensure_renewal_columns();
-        if ($this->opt('dse_autorenew_enabled', '1') !== '1') {
+        if ($this->opt('dse_autorenew_enabled', '0') !== '1') {
             return [];
         }
         $today = $this->cairo('Y-m-d');
@@ -2252,6 +2231,70 @@ class Dse_studio_model extends App_Model
         return ['package' => $id, 'invoice' => $inv, 'alert' => $aid, 'sent' => $how];
     }
 
+    /**
+     * 2.10.2 "محتاج يجدد" لمارينا: باقة خلصت ومجددش (لحد dse_collect_max_age يوم) + تجديد اتعمل ولسه مادفعش.
+     * مش فيها: "مش هيجدد" · العميل الواقف · الباقات القديمة اللي قبل السيستم.
+     */
+    public function renew_watch()
+    {
+        $this->ensure_renewal_columns();
+        $today = $this->today();
+        $max   = max(7, (int) $this->opt('dse_collect_max_age', 60));
+        $out   = [];
+        foreach ($this->renewals('open') as $r) {
+            if (!$r['ended'] || $r['historic'] || $r['days'] > $max || $this->is_paused($r['clientid'])) {
+                continue;
+            }
+            $out[] = ['clientid' => $r['clientid'], 'company' => $r['company'], 'kind' => 'ended', 'package' => $r['package']['name'], 'date' => $r['package']['end_date'],
+                'days' => $r['days'], 'status' => $r['renewal_status'], 'note' => $r['renewal_note'], 'left' => 0.0];
+        }
+        foreach ($this->rows('SELECT * FROM ' . $this->tbl('dse_packages') . " WHERE status = 'pending' AND historic = 0 AND start_date <= ? ORDER BY start_date", [date('Y-m-d', strtotime($today . ' +7 days'))]) as $p) {
+            if ($this->is_paused($p['clientid'])) {
+                continue;
+            }
+            $left = max(0, (float) $p['price'] - $this->package_paid_amount($p));
+            $out[] = ['clientid' => (int) $p['clientid'], 'company' => $this->client($p['clientid'])['company'], 'kind' => 'pending', 'package' => $p['name'], 'date' => $p['start_date'],
+                'days' => (int) round((strtotime($today) - strtotime($p['start_date'])) / 86400), 'status' => '', 'note' => null, 'left' => $left, 'package_id' => (int) $p['id']];
+        }
+        foreach ($out as &$r) {
+            $r['text'] = mb_substr($this->renew_line($r), mb_strlen($r['company']) + 3);
+        }
+        unset($r);
+        return $out;
+    }
+
+    public function renew_line(array $r)
+    {
+        return $r['company'] . ' — ' . ($r['kind'] === 'ended'
+            ? 'باقة "' . $r['package'] . '" خلصت ' . dse_day($r['date']) . ($r['days'] > 0 ? ' (من ' . $r['days'] . ' يوم)' : '') . ' ومجددش' . ($r['status'] === 'contacted' ? ' · اتكلمنا' : ($r['status'] === 'later' ? ' · هيرد بعدين' : ''))
+            : 'التجديد "' . $r['package'] . '" ' . ($r['days'] >= 0 ? 'بدأ ' : 'بيبدأ ') . dse_day($r['date']) . ' ومستني الدفع (' . dse_money($r['left']) . ')');
+    }
+
+    /** باقات اتجددت لوحدها (التجديد التلقائي) ولسه مادفعتش ولا اتحجز عليها — للرجوع فيها */
+    public function auto_renewed_pending()
+    {
+        $out = [];
+        foreach ($this->rows('SELECT DISTINCT p.* FROM ' . $this->tbl('dse_packages') . ' p JOIN ' . $this->tbl('dse_package_invoices') . " x ON x.package_id = p.id AND x.note = 'فاتورة تجديد'
+            WHERE p.status = 'pending' ORDER BY p.start_date") as $p) { // "فاتورة تجديد" = اتعملت من التجديد التلقائي بس
+            if ($this->package_paid_amount($p) < 0.01 && !$this->row('SELECT id FROM ' . $this->tbl('dse_sessions') . " WHERE package_id = ? AND status <> 'cancelled' LIMIT 1", [(int) $p['id']])) {
+                $out[] = $p + ['company' => $this->client($p['clientid'])['company']];
+            }
+        }
+        return $out;
+    }
+
+    /** الغي التجديدات التلقائية اللي مادفعتش (الباقة "ملغية" وفاتورتها "ملغية" في Perfex — مفيش مسح) */
+    public function undo_auto_renewals()
+    {
+        $n = 0;
+        foreach ($this->auto_renewed_pending() as $p) {
+            $this->cancel_package($p['id'], 'mistake');
+            $this->db->insert($this->tbl('dse_package_events'), ['package_id' => $p['id'], 'event' => 'fix', 'note' => 'اتلغى: رجوع عن التجديد التلقائي', 'staff_id' => $this->staff_id(), 'created_at' => $this->now()]);
+            $n++;
+        }
+        return $n ? 'اتلغى ' . $n . ' تجديد تلقائي وفواتيرهم بقت "ملغية" في Perfex' : 'مفيش تجديدات تلقائية مستنية';
+    }
+
     /** نص سطر الفاتورة في الملخص */
     public function collect_line(array $x)
     {
@@ -2310,8 +2353,17 @@ class Dse_studio_model extends App_Model
                 $pick[] = $x;
             }
         }
-        if (!$pick) {
-            return ['alert' => null, 'items' => [], 'text' => '', 'wa' => []];
+        // "محتاج يجدد": مع الملخص، وبنفس الإيقاع (بيسيب gap يوم شغل)
+        $ren  = [];
+        $rlast = (string) $this->opt('dse_collect_renew_last', '');
+        if ($rlast === '' || ($rlast !== $today && $this->workdays_between($rlast, $today) > $gap)) {
+            $ren = $this->renew_watch();
+        }
+        if (!$pick && !$ren) {
+            return ['alert' => null, 'items' => [], 'renewals' => [], 'text' => '', 'wa' => []];
+        }
+        if ($ren) {
+            update_option('dse_collect_renew_last', $today);
         }
         $total = array_sum(array_column($pick, 'left'));
         $lines = [];
@@ -2330,15 +2382,23 @@ class Dse_studio_model extends App_Model
             }
         }
         $url  = function_exists('admin_url') ? admin_url('dse_studio/collections') : '';
-        $text = '💵 متابعة التحصيل — ' . dse_day($today) . "\n"
-            . 'عندك ' . count($pick) . ' فاتورة محتاجة تحصيل (' . dse_money($total) . '):' . "\n\n" . implode("\n\n", $lines) . "\n\n"
-            . 'كلّمي كل عميل بذوق، وابعتيله الرسالة الجاهزة من صفحة التحصيل' . ($url ? ': ' . $url : '') . "\n"
-            . 'من هناك كمان تسجّلي إنك كلّمتيه، أو تدّيه مد لحد ' . max(1, (int) $this->opt('dse_collect_max_snooze', 7)) . ' أيام — ولما ميعاد المد ييجي هفكّرك.';
+        $rl = [];
+        foreach (array_slice($ren, 0, 20) as $n => $r) {
+            $rl[] = ($n + 1) . ') ' . $this->renew_line($r);
+        }
+        if (count($ren) > 20) {
+            $rl[] = '… و' . (count($ren) - 20) . ' كمان في صفحة التحصيل';
+        }
+        $text = '💵 متابعة التحصيل والتجديد — ' . dse_day($today) . "\n\n"
+            . ($pick ? '💵 الباقي على الباقات: ' . count($pick) . ' (' . dse_money($total) . ')' . "\n\n" . implode("\n\n", $lines) . "\n\n" : '')
+            . ($ren ? '🔄 محتاج يجدد: ' . count($ren) . "\n\n" . implode("\n", $rl) . "\n\n" : '')
+            . 'كلّمي كل عميل بذوق — الرسايل الجاهزة في صفحة التحصيل' . ($url ? ': ' . $url : '') . "\n"
+            . 'سجّلي إنك كلّمتيه، أو اتفقي على مد لحد ' . max(1, (int) $this->opt('dse_collect_max_snooze', 7)) . ' أيام — ولما ميعاده ييجي هفكّرك.';
         $aid = $this->add_alert(null, 'collect_digest', 'collect:' . $today, $text, 'normal');
         if ($aid) {
             $this->db->update($this->tbl('dse_alerts'), ['handled_at' => $this->now(), 'resolution' => 'ملخص التحصيل — اتبعت إيميل وواتساب'], ['id' => $aid]); // مش تنبيه بيستنى حد يقفله
         }
-        return ['alert' => $aid ?: null, 'items' => $pick, 'text' => $text, 'wa' => $this->send_staff_wa('collect', $text)];
+        return ['alert' => $aid ?: null, 'items' => $pick, 'renewals' => $ren, 'text' => $text, 'wa' => $this->send_staff_wa('collect', $text)];
     }
 
     /** واتساب لرقم موظف (مش جروب عميل) — بيتسجل في الطابور كـ sent / failed */
