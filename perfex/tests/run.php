@@ -2497,6 +2497,21 @@ test('KPI مارينا 1.9.2: اللي فاضل من قبل الفترة بيت�
     ok(strpos(implode(' ', $r5->invoke($k5, '2032-05')['items'] ?? []), 'د. واعد') === false, 'يوم الوعد نفسه لسه');
     $k5 = new Dse_kpi_model(); $k5->db = $db; $k5->studio = $m; $k5->fixed_time = strtotime('2032-05-03 10:00:00');
     ok(strpos(implode(' ', $r5->invoke($k5, '2032-05')['items']), 'د. واعد: وعد دفع 02/05') !== false, json_encode($r5->invoke($k5, '2032-05'), JSON_UNESCAPED_UNICODE));
+    // 1.9.5: الاستحقاق عدّى والعميل وعد يدفع يوم تاني ("مد") ← بيتحاسب على يوم الوعد
+    global $OPTIONS;
+    if (!$db->field_exists('duedate', 'tblinvoices')) { $db->pdo->exec('ALTER TABLE tblinvoices ADD COLUMN duedate TEXT'); }
+    $db->insert('tblclients', ['company' => 'د. مأجّل']); $c6 = $db->insert_id();
+    $m->fixed_time = strtotime('2032-04-20 10:00:00');
+    $p6 = $m->create_package($c6, 'Snz', 2000, '2032-04-20', 30, ['reel' => 4]);
+    $db->insert('tblinvoices', ['clientid' => $c6, 'total' => 2000, 'status' => 1, 'number' => 7766, 'date' => '2032-04-20', 'duedate' => '2032-04-20']); $i6 = $db->insert_id();
+    $m->link_invoice($p6, $i6);
+    $m->record_payment($p6, 1000, '2032-04-20'); // دفع النص ← الباقي في متابعة التحصيل
+    $m->fixed_time = strtotime('2032-05-01 10:00:00');
+    $m->collect_action($i6, 'snooze', ['until' => '2032-05-05', 'note' => 'هيحوّل الخميس']);
+    $col = function ($when) use ($db, $m) { $kk = new Dse_kpi_model(); $kk->db = $db; $kk->studio = $m; $kk->fixed_time = strtotime($when); $rr = new ReflectionMethod($kk, 'm_collection'); $rr->setAccessible(true); return implode(' ', $rr->invoke($kk, '2032-05')['items'] ?? []); };
+    ok(strpos($col('2032-05-05 10:00:00'), 'د. مأجّل') === false, 'لسه في ميعاد الوعد');
+    ok(strpos($col('2032-05-06 10:00:00'), 'د. مأجّل: وعد يدفع 05/05 (الاستحقاق كان 20/04) ومدفعش — فاضل 1,000') !== false, $col('2032-05-06 10:00:00'));
+    $m->fixed_time = $k->fixed_time;
     // 1.9.3: اللي اتسجل عليه "مش هيجدد" أو واقف ← فلوسه مبتتحسبش عليها
     $m->set_renewal_status($c, 'lost');
     $k3 = new Dse_kpi_model(); $k3->db = $db; $k3->studio = $m; $k3->fixed_time = $k->fixed_time;

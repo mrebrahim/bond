@@ -864,6 +864,8 @@ class Dse_kpi_model extends App_Model
             if (isset($this->lost_clients()[(int) $p['clientid']]) || $this->paused($p['clientid'], $p['start_date'], $this->today())) {
                 continue; // 1.9.3: العميل اللي وقف أو "مش هيجدد" مبيتحسبش عليها
             }
+            // 1.9.5: العميل وعد يدفع بعد ميعاد الاستحقاق ("مد" في متابعة التحصيل) ← الميعاد الجديد هو اللي بيتحاسب عليه
+            $snz = $this->has('dse_collect') ? (string) ($this->row('SELECT MAX(c.snooze_until) AS d FROM ' . $this->tbl('dse_collect') . ' c JOIN ' . $this->tbl('dse_package_invoices') . ' x ON x.invoice_id = c.invoice_id WHERE x.package_id = ? AND (c.ignored IS NULL OR c.ignored = 0)', [(int) $p['id']])['d'] ?? '') : '';
             $list = (int) $p['n'] ? $this->studio->package_installments($p['id'])
                 : [['due_date' => $p['start_date'], 'clientid' => $p['clientid'], 'amount' => $p['price'], 'unpaid' => max(0, (float) $p['price'] - $this->studio->package_paid_amount($this->studio->package($p['id'])))]];
             foreach ($list as $x) {
@@ -877,6 +879,11 @@ class Dse_kpi_model extends App_Model
                 if ($x['state'] === 'paid') {
                     $total++;
                     $ok++;
+                } elseif ($snz !== '' && $snz > $x['due_date']) {
+                    if ($snz < $this->today()) { // الوعد فات ومدفعش ← متأخر من تاني يوم (من غير سماح)
+                        $total++;
+                        $items[] = $this->company($x['clientid']) . ': وعد يدفع ' . dse_kpi_day($snz) . ' (الاستحقاق كان ' . dse_kpi_day($x['due_date']) . ') ومدفعش — فاضل ' . number_format((float) ($x['unpaid'] ?? $x['amount'])) . ' ج.م';
+                    }
                 } elseif ($x['due_date'] <= $grace || (mb_strpos((string) ($x['note'] ?? ''), 'وعد دفع') === 0 && $x['due_date'] < $this->today())) { // 1.9.4: وعد الدفع مالوش سماح — من تاني يوم
                     $total++;
                     $items[] = $this->company($x['clientid']) . ': ' . ((int) $p['n'] ? (mb_strpos((string) ($x['note'] ?? ''), 'وعد دفع') === 0 ? 'وعد دفع ' : 'قسط ') : 'دفعة الباقة ') . dse_kpi_day($x['due_date']) . ' — فاضل ' . number_format((float) ($x['unpaid'] ?? $x['amount'])) . ' ج.م';
