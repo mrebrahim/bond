@@ -433,6 +433,8 @@ function dse_studio_default_options()
         'dse_collect_before_days'  => '2',   // يبدأ يفكّر قبل ميعاد الاستحقاق بكام يوم
         'dse_collect_hours'        => '9-17', // ساعات الإرسال (بتوقيت القاهرة) — والجمعة والسبت أجازة
         'dse_collect_max_snooze'   => '7',
+        'dse_emergency_month_max'  => '4',  // 2.10.1 بوستات الطوارئ (ريل قديم / تصميم بدل الريل) في الشهر لكل عميل
+        'dse_emergency_week_max'   => '1',  // وفي الأسبوع (من الأحد)
         'dse_autorenew_enabled'    => '1',  // 2.8.0 آخر يوم في الباقة ← تتجدد لوحدها + فاتورة للعميل + تحصيل
         'dse_autorenew_before_days' => '0', // قبل نهاية الباقة بكام يوم
         'dse_autorenew_email'      => '1',  // الفاتورة تتبعت للعميل بإيميل Perfex

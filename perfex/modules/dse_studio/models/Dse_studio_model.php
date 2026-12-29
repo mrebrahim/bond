@@ -1640,6 +1640,9 @@ class Dse_studio_model extends App_Model
                 throw new Exception('رصيد التصميمات خلص — ' . $e->getMessage());
             }
         }
+        if (in_array($source, ['repost', 'sub'], true)) {
+            $this->check_emergency_limit($clientid, substr($when, 0, 10));
+        }
         $token = bin2hex(random_bytes(10));
         if (!(int) $shooter_id && $type !== 'design') { // المصوّر = مصوّر آخر جلسة اتقفلت للعميل (من الحجز)
             $ls = $this->row('SELECT photographer_id FROM ' . $this->tbl('dse_sessions') . " WHERE clientid = ? AND status = 'done' AND photographer_id IS NOT NULL ORDER BY start_at DESC LIMIT 1", [(int) $clientid]);
@@ -1680,6 +1683,39 @@ class Dse_studio_model extends App_Model
             $this->check_payment_due($pkg['id']);
         }
         return $id;
+    }
+
+    /**
+     * حد بوستات الطوارئ اللي مبتتخصمش (ريل قديم / تصميم بدل الريل): dse_emergency_month_max في الشهر و dse_emergency_week_max في الأسبوع (من الأحد)
+     * علشان متبقاش عادة بدل ما العميل ييجي يصوّر. الريل على فويس العميل مالوش حد (العميل شارك وبيتخصم). الأدمن يقدر يعدّي الحد.
+     */
+    public function emergency_usage($clientid, $day = null)
+    {
+        $day = $day ?: $this->today();
+        $ws  = strtotime($day);
+        while ((int) date('w', $ws) !== 0) {
+            $ws -= 86400;
+        }
+        $n = function ($a, $b) use ($clientid) {
+            return (int) ($this->row('SELECT COUNT(*) n FROM ' . $this->tbl('dse_posts') . " WHERE clientid = ? AND source IN ('repost','sub') AND published_at >= ? AND published_at < ?", [(int) $clientid, $a, $b])['n'] ?? 0);
+        };
+        return [
+            'month' => $n(date('Y-m-01', strtotime($day)), date('Y-m-01', strtotime(date('Y-m-01', strtotime($day)) . ' +1 month'))),
+            'week' => $n(date('Y-m-d', $ws), date('Y-m-d', $ws + 7 * 86400)),
+            'month_max' => max(0, (int) $this->opt('dse_emergency_month_max', 4)), 'week_max' => max(0, (int) $this->opt('dse_emergency_week_max', 1)),
+        ];
+    }
+
+    private function check_emergency_limit($clientid, $day)
+    {
+        if (function_exists('is_admin') && is_admin()) {
+            return; // الأدمن بيعدّي الحد
+        }
+        $u   = $this->emergency_usage($clientid, $day);
+        $why = $u['week'] >= $u['week_max'] ? 'الأسبوع ده (' . $u['week'] . ' من ' . $u['week_max'] . ')' : ($u['month'] >= $u['month_max'] ? 'الشهر ده (' . $u['month'] . ' من ' . $u['month_max'] . ')' : null);
+        if ($why) {
+            throw new Exception('🚨 العميل خلّص بوستات الطوارئ ' . $why . ' — لازم يصوّر أو يبعت فويس (الريل على الفويس مالوش حد). كلّموا مارينا تزن عليه، أو الأدمن يعدّيها.');
+        }
     }
 
     // =================================================================

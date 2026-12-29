@@ -29,7 +29,7 @@
                   <option value="em_voice">🎙 ريل على فويس العميل (بيتخصم ريل)</option>
                 </optgroup>
               </select>
-              <p class="small text-muted" style="margin:4px 0 0">🚨 الطوارئ بيتحسب في "البوستات نزلت في مواعيدها" لمادونا عادي، وبيقفل ميعاد الريل بتاع اليوم.</p>
+              <p class="small text-muted" style="margin:4px 0 0">🚨 الريل القديم والتصميم: <?= (int) (get_option('dse_emergency_week_max') !== '' && get_option('dse_emergency_week_max') !== false ? get_option('dse_emergency_week_max') : 1); ?> في الأسبوع و<?= (int) (get_option('dse_emergency_month_max') ?: 4); ?> في الشهر بالكتير لكل عميل (الريل على الفويس مالوش حد). الطوارئ بيتحسب في "البوستات نزلت في مواعيدها" لمادونا عادي، وبيقفل ميعاد الريل بتاع اليوم.</p>
             </div>
             <div class="form-group">
               <label>لينك البوست</label>

@@ -1172,7 +1172,7 @@ function admin_url($p = '') { return '/admin/' . $p; }
 function form_open($a, $attrs = []) { return '<form action="' . $a . '">'; }
 function form_close() { return '</form>'; }
 function staff_can($c, $f) { return true; }
-function is_admin() { return true; }
+function is_admin() { return empty($GLOBALS["NOT_ADMIN"]); }
 function html_escape($s) { return htmlspecialchars((string) $s, ENT_QUOTES); }
 function &get_instance() { global $CIStub; return $CIStub; }
 $CIStub = new class { public $dse_studio_model; public $load; public $db; };
@@ -2433,6 +2433,20 @@ test('🚨 بوست طوارئ: ريل قديم تاني ومبيتخصمش وم
     ok(!in_array($a, $ids, true) && in_array($v, $ids, true), 'الريل القديم مالوش تقييم');
     $html = render('publishing', ['clients' => [], 'recent' => [], 'due' => [], 'rescues' => []]);
     ok(strpos($html, 'em_repost') !== false && strpos($html, 'em_voice') !== false);
+    // الحد: 1 في الأسبوع · 4 في الشهر (الريل القديم + التصميم) — الفويس مالوش حد · الأدمن بيعدّي
+    $GLOBALS['NOT_ADMIN'] = true;
+    $u = $m->emergency_usage($c);
+    ok($u['week'] === 2 && $u['month'] === 2 && $u['week_max'] === 1 && $u['month_max'] === 4, json_encode($u));
+    throws(function () use ($m, $c) { $m->publish_post($c, 'em_repost', 'https://instagram.com/p/em4'); }, 'الأسبوع ده');
+    $m->publish_post($c, 'em_voice', 'https://instagram.com/p/em5');
+    $m->fixed_time = strtotime('2031-03-10 12:00:00');
+    $m->publish_post($c, 'em_design', 'https://instagram.com/p/em6');
+    $m->fixed_time = strtotime('2031-03-17 12:00:00');
+    $m->publish_post($c, 'em_repost', 'https://instagram.com/p/em7');
+    $m->fixed_time = strtotime('2031-03-24 12:00:00');
+    throws(function () use ($m, $c) { $m->publish_post($c, 'em_repost', 'https://instagram.com/p/em8'); }, 'الشهر ده (4 من 4)');
+    $GLOBALS['NOT_ADMIN'] = false;
+    ok($m->publish_post($c, 'em_repost', 'https://instagram.com/p/em8') > 0, 'الأدمن بيعدّي');
     $m->fixed_time = strtotime('2026-11-02 10:00:00');
 });
 

@@ -70,6 +70,8 @@
 
             <h5 class="bold mtop20">🆘 إنقاذ ميعاد الريل</h5>
             <div class="row">
+              <div class="col-xs-6 col-sm-3 form-group"><label>🚨 طوارئ في الشهر (لكل عميل)</label><input type="number" min="0" max="31" name="dse_emergency_month_max" value="<?= $o('dse_emergency_month_max') !== '' ? $o('dse_emergency_month_max') : 4; ?>" class="form-control"></div>
+              <div class="col-xs-6 col-sm-3 form-group"><label>🚨 طوارئ في الأسبوع</label><input type="number" min="0" max="7" name="dse_emergency_week_max" value="<?= $o('dse_emergency_week_max') !== '' ? $o('dse_emergency_week_max') : 1; ?>" class="form-control"></div>
               <div class="col-xs-6 col-sm-3 form-group"><label>يبدأ قبل الميعاد بكام يوم</label><input type="number" min="1" max="7" name="dse_rescue_days" value="<?= $o('dse_rescue_days') ?: 3; ?>" class="form-control"></div>
               <div class="col-xs-6 col-sm-3 form-group"><label>مين بيزن على العميل</label><input name="dse_rescue_chase_ids" value="<?= $o('dse_rescue_chase_ids'); ?>" class="form-control" dir="ltr" placeholder="فاضي = متابعة العملاء في الـ KPI"></div>
             </div>
