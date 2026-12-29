@@ -697,7 +697,10 @@ class Dse_studio extends AdminController
                         break;
                     case 'sent_pdf':
                         $m->mark_plan_sent_pdf($plan['id'], (string) $this->input->post('note'));
-                        set_alert('success', '📄 الخطة اتعلّمت "اتبعتت PDF" ✅ — مفيش حاجة اتبعتت واتساب');
+                        set_alert('success', '✅ الخطة اتعلّمت "اتبعتت واتوافق عليها" — مفيش حاجة اتبعتت واتساب');
+                        break;
+                    case 'not_yet':
+                        set_alert('warning', 'تمام — الخطة لسه مستنية' . (!empty($plan['due_date']) ? '، وميعادها ' . dse_day($plan['due_date']) : '') . '. أول ما الدكتور يوافق دوس "نعم".');
                         break;
                     case 'approve':
                         $m->review_plan($plan['id'], true, (string) $this->input->post('note'));

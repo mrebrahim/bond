@@ -1771,7 +1771,7 @@ test('الخطة الشهرية: تاسك لمادونا (جديد / الشهر 
     $GLOBALS['STAFF'] = 2;
     $m->review_plan($p['id'], true, 'تمام');
     $GLOBALS['STAFF'] = 1;
-    ok($m->plan_state($m->content_plan($c, '2028-04'))[0] === '✅ اتوافق عليها');
+    ok($m->plan_state($m->content_plan($c, '2028-04'))[0] === '✅ اتبعتت واتوافق عليها');
     // الشهر الجاي: يوم 20 ← طلب لكل عميل مكمّل
     $m->fixed_time = strtotime('2028-04-20 10:00:00');
     $n = $m->request_monthly_plans();
@@ -2561,10 +2561,10 @@ test('الخطة اتبعتت PDF (أيوه / لأ): من غير مواضيع و
     $wa = count(q('SELECT id FROM tbldse_wa_outbox'));
     $m->mark_plan_sent_pdf($p['id'], 'اتبعت على الجروب');
     $p = $m->content_plan($c, '2033-02');
-    ok($p['review_status'] === 'approved' && substr($p['submitted_at'], 0, 10) === '2033-02-01' && strpos($p['review_note'], 'PDF') !== false, json_encode($p, JSON_UNESCAPED_UNICODE));
+    ok($p['review_status'] === 'approved' && substr($p['submitted_at'], 0, 10) === '2033-02-01' && strpos($p['review_note'], 'اتوافق عليها') !== false, json_encode($p, JSON_UNESCAPED_UNICODE));
     ok(!$p['task_id'] || (int) q('SELECT status FROM tbltasks WHERE id = ?', [$p['task_id']])[0]['status'] === 5, 'التاسك اتقفلت');
     ok(count(q('SELECT id FROM tbldse_wa_outbox')) === $wa, 'مفيش واتساب');
-    ok(($m->plan_state($p)[0] ?? '') === '✅ اتوافق عليها');
+    ok(($m->plan_state($p)[0] ?? '') === '✅ اتبعتت واتوافق عليها');
     throws(function () use ($m, $p) { $m->mark_plan_sent_pdf($p['id']); }, 'متعلّمة خلاص');
     $m->fixed_time = strtotime('2026-11-02 10:00:00');
 });

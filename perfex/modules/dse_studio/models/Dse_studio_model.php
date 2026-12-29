@@ -5021,7 +5021,7 @@ class Dse_studio_model extends App_Model
         }
         $note = trim((string) $note);
         $this->db->update($this->tbl('dse_content_plans'), ['review_status' => 'approved', 'submitted_at' => $plan['submitted_at'] ?: $this->now(), 'reviewed_at' => $this->now(),
-            'reviewed_by' => $this->staff_id(), 'review_note' => '📄 اتبعتت PDF' . ($note !== '' ? ': ' . mb_substr($note, 0, 450) : ''), 'updated_at' => $this->now()], ['id' => (int) $plan['id']]);
+            'reviewed_by' => $this->staff_id(), 'review_note' => '📄 اتبعتت للدكتور واتوافق عليها' . ($note !== '' ? ': ' . mb_substr($note, 0, 450) : ''), 'updated_at' => $this->now()], ['id' => (int) $plan['id']]);
         if ($plan['task_id'] && $this->db->table_exists($this->tbl('tasks'))) {
             $this->db->query('UPDATE ' . $this->tbl('tasks') . ' SET status = 5, datefinished = COALESCE(datefinished, ?) WHERE id = ?', [$this->now(), (int) $plan['task_id']]);
         }
@@ -5067,7 +5067,7 @@ class Dse_studio_model extends App_Model
         $map  = [
             'requested' => [$late ? '⏰ متأخرة — كان ميعادها ' . dse_day($plan['due_date']) : '✍️ مطلوبة لحد ' . dse_day($plan['due_date']), $late ? 'danger' : 'warning'],
             'submitted' => ['👀 مستنية المراجعة', 'info'],
-            'approved'  => ['✅ اتوافق عليها', 'success'],
+            'approved'  => ['✅ اتبعتت واتوافق عليها', 'success'],
             'returned'  => ['↩️ اترجعت بتعديل', 'danger'],
         ];
         return $map[$plan['review_status']] ?? null;
