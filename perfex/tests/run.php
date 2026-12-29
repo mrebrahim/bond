@@ -2466,6 +2466,36 @@ test('🚨 بوست طوارئ: ريل قديم تاني ومبيتخصمش وم
     $m->fixed_time = strtotime('2026-11-02 10:00:00');
 });
 
+test('KPI مارينا 1.9.2: اللي فاضل من قبل الفترة بيتحسب (تنبيه مفتوح · محتوى خلصان · باقة خلصت ومجددتش · فلوس متدفعتش) · النتيجة على مؤشرات قليلة = "لسه بدري"', function () use ($m, $db) {
+    global $OPTIONS;
+    $keep = $OPTIONS['dse_kpi_roles'] ?? null;
+    $OPTIONS['dse_kpi_roles'] = json_encode(['16' => 'account']);
+    $k = new Dse_kpi_model(); $k->db = $db; $k->studio = $m;
+    $k->fixed_time = $m->fixed_time = strtotime('2032-04-01 10:00:00');
+    $db->insert('tblclients', ['company' => 'د. مرحّل']); $c = $db->insert_id();
+    $p = $m->create_package($c, 'Old', 5000, '2032-03-10', 30, ['reel' => 4]);   // خلصت 08/04 ومادفعش ومجددش
+    $db->insert('tbldse_alerts', ['clientid' => $c, 'alert_key' => 'payment_due', 'dedupe_key' => 'cv:pd', 'message' => 'يدفع', 'priority' => 'normal', 'created_at' => '2032-04-25 09:00:00']);
+    $db->insert('tblclients', ['company' => 'د. خلصان']); $c2 = $db->insert_id();
+    $m->fixed_time = strtotime('2032-04-15 10:00:00');
+    $p2 = $m->create_package($c2, 'Live', 4000, '2032-04-15', 30, ['reel' => 4]); $m->record_payment($p2, 4000, '2032-04-15');
+    $db->insert('tbldse_alerts', ['clientid' => $c2, 'alert_key' => 'no_content', 'dedupe_key' => 'cv:nc', 'message' => 'محتاج يصوّر', 'priority' => 'normal', 'created_at' => '2032-04-20 09:00:00']);
+    $k->fixed_time = $m->fixed_time = strtotime('2032-05-03 10:00:00');
+    $call = function ($f) use ($k) { $r = new ReflectionMethod($k, $f); $r->setAccessible(true); return $r->invoke($k, '2032-05'); };
+    $al = $call('m_alerts_24h'); $rw = $call('m_runway'); $rn = $call('m_renewal'); $co = $call('m_collection');
+    ok($al['score'] !== null && strpos(implode(' ', $al['items']), 'لسه مفتوح') !== false, json_encode($al, JSON_UNESCAPED_UNICODE));
+    ok(strpos(implode(' ', $rw['items']), 'د. خلصان') !== false, json_encode($rw, JSON_UNESCAPED_UNICODE));
+    ok($rn['score'] !== null && strpos(implode(' ', $rn['items']), 'د. مرحّل') !== false, json_encode($rn, JSON_UNESCAPED_UNICODE));
+    ok($co['score'] !== null && strpos(implode(' ', $co['items']), 'دفعة الباقة') !== false, json_encode($co, JSON_UNESCAPED_UNICODE));
+    $r = $k->compute(16, '2032-05');
+    ok(isset($r['coverage']) && ($r['coverage'] >= 60 || $r['tier'][0] === 'early'), json_encode([$r['coverage'], $r['tier']], JSON_UNESCAPED_UNICODE));
+    $OPTIONS['dse_kpi_min_coverage'] = 101;
+    $k2 = new Dse_kpi_model(); $k2->db = $db; $k2->studio = $m; $k2->fixed_time = $k->fixed_time;
+    ok($k2->compute(16, '2032-05')['tier'][0] === 'early', 'مؤشرات قليلة ← لسه بدري');
+    unset($OPTIONS['dse_kpi_min_coverage']);
+    $OPTIONS['dse_kpi_roles'] = $keep;
+    $m->fixed_time = strtotime('2026-11-02 10:00:00');
+});
+
 test('بلاجين الـ KPI لوحدها (من غير الاستوديو): التاسكات شغالة والمؤشرات التانية من غير داتا', function () {
     $d = new FakeDb();
     foreach (dse_kpi_schema() as $t => $def) { foreach (dse_kpi_create_sql($t, $def, 'tbl', 'sqlite') as $sql) { $d->pdo->exec(str_replace('`', '"', $sql)); } }

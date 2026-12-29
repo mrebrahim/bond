@@ -761,7 +761,8 @@ class Dse_kpi_model extends App_Model
         if (!$clients) {
             return $this->result(null, 'مفيش عملاء شغالين');
         }
-        $flag = $this->rows('SELECT DISTINCT clientid FROM ' . $this->tbl('dse_alerts') . " WHERE alert_key = 'no_content' AND created_at BETWEEN ? AND ?", [$start, $end . ' 23:59:59']);
+        // 1.9.2: التنبيه اللي اتفتح قبل الفترة ولسه مفتوح (أو اتقفل جوّاها) بيتحسب برضه — المحتوى كان خلصان في الفترة دي
+        $flag = $this->rows('SELECT DISTINCT clientid FROM ' . $this->tbl('dse_alerts') . " WHERE alert_key = 'no_content' AND created_at <= ? AND created_at >= ? AND (created_at >= ? OR handled_at IS NULL OR handled_at >= ?)", [$end . ' 23:59:59', date('Y-m-d', strtotime($start . ' -30 days')), $start, $start]);
         $ids  = array_intersect(array_map('intval', array_column($flag, 'clientid')), array_map('intval', array_column($clients, 'clientid')));
         return $this->result(100 * (1 - count($ids) / count($clients)), (count($clients) - count($ids)) . ' من ' . count($clients) . ' عميل محتواهم مخلصش',
             array_map(function ($cid) { return $this->company($cid) . ': جاله تنبيه "محتاج ييجي يصوّر"'; }, array_values($ids)));
@@ -775,7 +776,7 @@ class Dse_kpi_model extends App_Model
         }
         $cut  = date('Y-m-d H:i:s', $this->t() - 86400);
         $rows = $this->rows('SELECT id, clientid, alert_key, message, created_at, handled_at FROM ' . $this->tbl('dse_alerts') . " WHERE alert_key NOT IN ('wa_down','wa_up','rating_missing','rating_ask','plan_review','plan_returned','rescue_script','rescue_design','collect_digest')
-            AND created_at BETWEEN ? AND ? AND created_at <= ?", [$start, $end . ' 23:59:59', $cut]);
+            AND created_at <= ? AND created_at <= ? AND created_at >= ? AND (created_at >= ? OR handled_at IS NULL OR handled_at >= ?)", [$end . ' 23:59:59', $cut, date('Y-m-d', strtotime($start . ' -30 days')), $start, $start]); // 1.9.2: المفتوح من قبل الفترة (لحد 30 يوم) بيتحسب
         if (!$rows) {
             return $this->result(null, 'مفيش تنبيهات');
         }
@@ -799,6 +800,19 @@ class Dse_kpi_model extends App_Model
             return $this->result(null, '');
         }
         $ended = $this->rows('SELECT id, clientid, end_date FROM ' . $this->tbl('dse_packages') . " WHERE (historic IS NULL OR historic = 0) AND status <> 'cancelled' AND end_date BETWEEN ? AND ?", [$start, $until]);
+        // 1.9.2: باقة خلصت قبل الفترة (لحد 30 يوم) ولسه مجددتش ومحدش قال "مش هيجدد" ← بتتحسب برضه
+        $lost = [];
+        if ($this->db->field_exists('renewal_status', $this->tbl('clients'))) {
+            foreach ($this->rows('SELECT userid FROM ' . $this->tbl('clients') . " WHERE renewal_status = 'lost'") as $c) {
+                $lost[(int) $c['userid']] = true;
+            }
+        }
+        foreach ($this->rows('SELECT id, clientid, end_date FROM ' . $this->tbl('dse_packages') . " WHERE (historic IS NULL OR historic = 0) AND status <> 'cancelled' AND end_date >= ? AND end_date < ?", [date('Y-m-d', strtotime($start . ' -30 days')), $start]) as $p) {
+            if (isset($lost[(int) $p['clientid']]) || $this->row('SELECT id FROM ' . $this->tbl('dse_packages') . " WHERE clientid = ? AND id <> ? AND status <> 'cancelled' AND start_date >= ? LIMIT 1", [$p['clientid'], $p['id'], date('Y-m-d', strtotime($p['end_date']) - 15 * 86400)])) {
+                continue;
+            }
+            $ended[] = $p;
+        }
         if (!$ended) {
             return $this->result(null, 'مفيش باقات خلصت لسه');
         }
@@ -830,17 +844,30 @@ class Dse_kpi_model extends App_Model
         $total = 0;
         $ok    = 0;
         $items = [];
-        foreach ($this->rows('SELECT DISTINCT package_id FROM ' . $this->tbl('dse_package_installments') . ' WHERE due_date BETWEEN ? AND ?', [$start, $end]) as $p) {
-            foreach ($this->studio->package_installments($p['package_id']) as $x) {
-                if ($x['due_date'] < $start || $x['due_date'] > $end) {
-                    continue;
+        // 1.9.2: الأقساط اللي ميعادها في الفترة + اللي ميعادها عدّى قبلها ولسه مادفعتش + الباقات من غير أقساط (ميعادها أول يوم في الباقة)
+        $old = date('Y-m-d', strtotime($start . ' -60 days'));
+        $pk  = $this->rows('SELECT p.id, p.clientid, p.price, p.start_date, (SELECT COUNT(*) FROM ' . $this->tbl('dse_package_installments') . ' i WHERE i.package_id = p.id) AS n FROM ' . $this->tbl('dse_packages') . " p
+            WHERE (p.historic IS NULL OR p.historic = 0) AND p.status <> 'cancelled' AND p.price > 0 AND p.start_date BETWEEN ? AND ?", [$old, $end]);
+        foreach ($pk as $p) {
+            if ($this->paused($p['clientid'], min(max($p['start_date'], $start), $end))) {
+                continue;
+            }
+            $list = (int) $p['n'] ? $this->studio->package_installments($p['id'])
+                : [['due_date' => $p['start_date'], 'clientid' => $p['clientid'], 'amount' => $p['price'], 'unpaid' => max(0, (float) $p['price'] - $this->studio->package_paid_amount($this->studio->package($p['id'])))]];
+            foreach ($list as $x) {
+                $x['clientid'] = $p['clientid'];
+                if (!(int) $p['n']) {
+                    $x['state'] = $x['unpaid'] <= 0.5 ? 'paid' : 'open';
+                }
+                if ($x['due_date'] > $end || ($x['due_date'] < $start && $x['state'] === 'paid')) {
+                    continue; // اتدفع قبل الفترة ← مالوش دعوة بيها
                 }
                 if ($x['state'] === 'paid') {
                     $total++;
                     $ok++;
                 } elseif ($x['due_date'] <= $grace) {
                     $total++;
-                    $items[] = $this->company($x['clientid']) . ': قسط ' . dse_kpi_day($x['due_date']) . ' — فاضل ' . number_format((float) ($x['unpaid'] ?? $x['amount'])) . ' ج.م';
+                    $items[] = $this->company($x['clientid']) . ': ' . ((int) $p['n'] ? 'قسط ' : 'دفعة الباقة ') . dse_kpi_day($x['due_date']) . ' — فاضل ' . number_format((float) ($x['unpaid'] ?? $x['amount'])) . ' ج.م';
                 }
             }
         }
@@ -1038,6 +1065,10 @@ class Dse_kpi_model extends App_Model
         $out['total']    = $w ? round($sum / $w, 1) : null;
         $out['coverage'] = $w; // مجموع أوزان المؤشرات اللي ليها داتا
         $out['tier']     = dse_kpi_tier($out['total']);
+        $min = (int) $this->opt('dse_kpi_min_coverage', 60);
+        if ($out['total'] !== null && $w < $min) { // 1.9.2: النتيجة على مؤشرات قليلة ← متتحسبش بونص لسه
+            $out['tier'] = ['early', 'لسه بدري — محسوبة على ' . $w . '% بس', 'default'];
+        }
         return $this->cache[$ck] = $out;
     }
 

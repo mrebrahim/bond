@@ -29,7 +29,7 @@
       <a class="card" href="<?= admin_url('dse_kpi/staff/' . (int) $r['staff_id'] . '?month=' . rawurlencode($month)); ?>" style="color:inherit;text-decoration:none">
         <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
           <div><b><?= html_escape($r['name']); ?></b><div class="small text-muted"><?= html_escape($r['role_label']); ?><?= !empty($r['frozen']) ? ' · 🔒 مقفول' : ''; ?></div></div>
-          <div style="text-align:left"><div class="big" style="color:<?= $c; ?>"><?= $r['total'] === null ? '—' : $r['total'] . '%'; ?></div><span class="label label-<?= $r['tier'][2]; ?>"><?= $r['tier'][1]; ?></span></div>
+          <div style="text-align:left"><div class="big" style="color:<?= $c; ?>"><?= $r['total'] === null ? '—' : $r['total'] . '%'; ?></div><span class="label label-<?= $r['tier'][2]; ?>"><?= $r['tier'][1]; ?></span><?php if (isset($r['coverage']) && $r['total'] !== null && $r['coverage'] < 100) { ?><div class="small text-muted" title="المؤشرات اللي عليها — لسه مفيش داتا ليها فمش داخلة في النسبة">محسوبة على <?= (int) $r['coverage']; ?>% من الوزن</div><?php } ?></div>
         </div>
         <?php foreach ($r['metrics'] as $m) { ?>
           <div class="m"><span><?= html_escape($m['label']); ?> <span class="text-muted">(<?= (float) $m['weight']; ?>%)</span></span><b style="color:<?= dse_kpi_color($m['score']); ?>"><?= $m['score'] === null ? '—' : $m['score'] . '%'; ?></b></div>

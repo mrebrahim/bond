@@ -13,7 +13,7 @@
         <h4 class="tw-font-semibold" style="margin:0"><?= html_escape($r['name']); ?> <small><?= html_escape($r['role_label']); ?></small></h4>
         <div class="text-muted"><?= $custom ? '' : html_escape($month) . ' '; ?>(<?= html_escape($period ?? ''); ?>)<?= !empty($r['frozen']) ? ' · 🔒 الشهر اتقفل' : ($month === ($current ?? date('Y-m')) ? ' · لحد النهارده' : ''); ?></div>
       </div>
-      <div style="text-align:center"><div class="big" style="color:<?= dse_kpi_color($r['total']); ?>"><?= $r['total'] === null ? '—' : $r['total'] . '%'; ?></div><span class="label label-<?= $r['tier'][2]; ?>"><?= $r['tier'][1]; ?></span></div>
+      <div style="text-align:center"><div class="big" style="color:<?= dse_kpi_color($r['total']); ?>"><?= $r['total'] === null ? '—' : $r['total'] . '%'; ?></div><span class="label label-<?= $r['tier'][2]; ?>"><?= $r['tier'][1]; ?></span><?php if (isset($r['coverage']) && $r['total'] !== null && $r['coverage'] < 100) { ?><div class="small text-muted" title="المؤشرات اللي عليها — لسه مفيش داتا ليها فمش داخلة في النسبة">محسوبة على <?= (int) $r['coverage']; ?>% من الوزن</div><?php } ?></div>
       <div>
         <?php if (dse_kpi_is_manager()) { ?><a class="btn btn-default btn-sm" href="<?= admin_url('dse_kpi?month=' . rawurlencode($month)); ?>">كل الموظفين</a><?php } ?>
       </div>
