@@ -2486,6 +2486,12 @@ test('KPI مارينا 1.9.2: اللي فاضل من قبل الفترة بيت�
     ok(strpos(implode(' ', $rw['items']), 'د. خلصان') !== false, json_encode($rw, JSON_UNESCAPED_UNICODE));
     ok($rn['score'] !== null && strpos(implode(' ', $rn['items']), 'د. مرحّل') !== false, json_encode($rn, JSON_UNESCAPED_UNICODE));
     ok($co['score'] !== null && strpos(implode(' ', $co['items']), 'دفعة الباقة') !== false, json_encode($co, JSON_UNESCAPED_UNICODE));
+    // 1.9.3: اللي اتسجل عليه "مش هيجدد" أو واقف ← فلوسه مبتتحسبش عليها
+    $m->set_renewal_status($c, 'lost');
+    $k3 = new Dse_kpi_model(); $k3->db = $db; $k3->studio = $m; $k3->fixed_time = $k->fixed_time;
+    $r3 = new ReflectionMethod($k3, 'm_collection'); $r3->setAccessible(true);
+    $co3 = $r3->invoke($k3, '2032-05');
+    ok(strpos(implode(' ', $co3['items'] ?? []), 'د. مرحّل') === false, json_encode($co3, JSON_UNESCAPED_UNICODE));
     $r = $k->compute(16, '2032-05');
     ok(isset($r['coverage']) && ($r['coverage'] >= 60 || $r['tier'][0] === 'early'), json_encode([$r['coverage'], $r['tier']], JSON_UNESCAPED_UNICODE));
     $OPTIONS['dse_kpi_min_coverage'] = 101;

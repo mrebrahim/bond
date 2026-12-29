@@ -508,6 +508,7 @@ class Dse_kpi_model extends App_Model
     // مؤشرات المحتوى ومتابعة العملاء (على مستوى الشركة)
     // =================================================================
     private $pz = null;
+    private $lc = null;
 
     /** وقفات العملاء (الاستوديو 2.9.0): العميل الواقف مبيتحسبش على حد */
     private function pauses()
@@ -535,6 +536,20 @@ class Dse_kpi_model extends App_Model
             }
         }
         return false;
+    }
+
+    /** العملاء اللي اتسجل عليهم "مش هيجدد / وقف" */
+    private function lost_clients()
+    {
+        if ($this->lc === null) {
+            $this->lc = [];
+            if ($this->has('dse_clients') && $this->db->field_exists('renewal_status', $this->tbl('dse_clients'))) {
+                foreach ($this->rows('SELECT clientid FROM ' . $this->tbl('dse_clients') . " WHERE renewal_status = 'lost'") as $c) {
+                    $this->lc[(int) $c['clientid']] = true;
+                }
+            }
+        }
+        return $this->lc;
     }
 
     private function active_clients($month)
@@ -780,7 +795,9 @@ class Dse_kpi_model extends App_Model
         if (!$rows) {
             return $this->result(null, 'مفيش تنبيهات');
         }
-        $rows = array_values(array_filter($rows, function ($r) { return !$r['clientid'] || !$this->paused($r['clientid'], $r['created_at']); }));
+        $rows = array_values(array_filter($rows, function ($r) use ($start) {
+            return !$r['clientid'] || (!$this->paused($r['clientid'], $r['created_at']) && !($r['created_at'] < $start && isset($this->lost_clients()[(int) $r['clientid']])));
+        }));
         if (!$rows) {
             return $this->result(null, 'مفيش تنبيهات');
         }
@@ -801,12 +818,7 @@ class Dse_kpi_model extends App_Model
         }
         $ended = $this->rows('SELECT id, clientid, end_date FROM ' . $this->tbl('dse_packages') . " WHERE (historic IS NULL OR historic = 0) AND status <> 'cancelled' AND end_date BETWEEN ? AND ?", [$start, $until]);
         // 1.9.2: باقة خلصت قبل الفترة (لحد 30 يوم) ولسه مجددتش ومحدش قال "مش هيجدد" ← بتتحسب برضه
-        $lost = [];
-        if ($this->db->field_exists('renewal_status', $this->tbl('clients'))) {
-            foreach ($this->rows('SELECT userid FROM ' . $this->tbl('clients') . " WHERE renewal_status = 'lost'") as $c) {
-                $lost[(int) $c['userid']] = true;
-            }
-        }
+        $lost = $this->lost_clients();
         foreach ($this->rows('SELECT id, clientid, end_date FROM ' . $this->tbl('dse_packages') . " WHERE (historic IS NULL OR historic = 0) AND status <> 'cancelled' AND end_date >= ? AND end_date < ?", [date('Y-m-d', strtotime($start . ' -30 days')), $start]) as $p) {
             if (isset($lost[(int) $p['clientid']]) || $this->row('SELECT id FROM ' . $this->tbl('dse_packages') . " WHERE clientid = ? AND id <> ? AND status <> 'cancelled' AND start_date >= ? LIMIT 1", [$p['clientid'], $p['id'], date('Y-m-d', strtotime($p['end_date']) - 15 * 86400)])) {
                 continue;
@@ -849,8 +861,8 @@ class Dse_kpi_model extends App_Model
         $pk  = $this->rows('SELECT p.id, p.clientid, p.price, p.start_date, (SELECT COUNT(*) FROM ' . $this->tbl('dse_package_installments') . ' i WHERE i.package_id = p.id) AS n FROM ' . $this->tbl('dse_packages') . " p
             WHERE (p.historic IS NULL OR p.historic = 0) AND p.status <> 'cancelled' AND p.price > 0 AND p.start_date BETWEEN ? AND ?", [$old, $end]);
         foreach ($pk as $p) {
-            if ($this->paused($p['clientid'], min(max($p['start_date'], $start), $end))) {
-                continue;
+            if (isset($this->lost_clients()[(int) $p['clientid']]) || $this->paused($p['clientid'], $p['start_date'], $this->today())) {
+                continue; // 1.9.3: العميل اللي وقف أو "مش هيجدد" مبيتحسبش عليها
             }
             $list = (int) $p['n'] ? $this->studio->package_installments($p['id'])
                 : [['due_date' => $p['start_date'], 'clientid' => $p['clientid'], 'amount' => $p['price'], 'unpaid' => max(0, (float) $p['price'] - $this->studio->package_paid_amount($this->studio->package($p['id'])))]];
