@@ -877,9 +877,9 @@ class Dse_kpi_model extends App_Model
                 if ($x['state'] === 'paid') {
                     $total++;
                     $ok++;
-                } elseif ($x['due_date'] <= $grace) {
+                } elseif ($x['due_date'] <= $grace || (mb_strpos((string) ($x['note'] ?? ''), 'وعد دفع') === 0 && $x['due_date'] < $this->today())) { // 1.9.4: وعد الدفع مالوش سماح — من تاني يوم
                     $total++;
-                    $items[] = $this->company($x['clientid']) . ': ' . ((int) $p['n'] ? 'قسط ' : 'دفعة الباقة ') . dse_kpi_day($x['due_date']) . ' — فاضل ' . number_format((float) ($x['unpaid'] ?? $x['amount'])) . ' ج.م';
+                    $items[] = $this->company($x['clientid']) . ': ' . ((int) $p['n'] ? (mb_strpos((string) ($x['note'] ?? ''), 'وعد دفع') === 0 ? 'وعد دفع ' : 'قسط ') : 'دفعة الباقة ') . dse_kpi_day($x['due_date']) . ' — فاضل ' . number_format((float) ($x['unpaid'] ?? $x['amount'])) . ' ج.م';
                 }
             }
         }

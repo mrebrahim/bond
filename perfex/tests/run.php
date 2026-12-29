@@ -2486,6 +2486,17 @@ test('KPI مارينا 1.9.2: اللي فاضل من قبل الفترة بيت�
     ok(strpos(implode(' ', $rw['items']), 'د. خلصان') !== false, json_encode($rw, JSON_UNESCAPED_UNICODE));
     ok($rn['score'] !== null && strpos(implode(' ', $rn['items']), 'د. مرحّل') !== false, json_encode($rn, JSON_UNESCAPED_UNICODE));
     ok($co['score'] !== null && strpos(implode(' ', $co['items']), 'دفعة الباقة') !== false, json_encode($co, JSON_UNESCAPED_UNICODE));
+    // 1.9.4: وعد الدفع ← من تاني يوم ومن غير سماح
+    $db->insert('tblclients', ['company' => 'د. واعد']); $c5 = $db->insert_id();
+    $m->fixed_time = strtotime('2032-04-25 10:00:00');
+    $p5 = $m->create_package($c5, 'Promise', 3000, '2032-04-25', 30, ['reel' => 4]);
+    $m->activate_on_promise($p5, '2032-05-02', 3000);
+    $m->fixed_time = $k->fixed_time;
+    $k5 = new Dse_kpi_model(); $k5->db = $db; $k5->studio = $m; $k5->fixed_time = strtotime('2032-05-02 10:00:00');
+    $r5 = new ReflectionMethod($k5, 'm_collection'); $r5->setAccessible(true);
+    ok(strpos(implode(' ', $r5->invoke($k5, '2032-05')['items'] ?? []), 'د. واعد') === false, 'يوم الوعد نفسه لسه');
+    $k5 = new Dse_kpi_model(); $k5->db = $db; $k5->studio = $m; $k5->fixed_time = strtotime('2032-05-03 10:00:00');
+    ok(strpos(implode(' ', $r5->invoke($k5, '2032-05')['items']), 'د. واعد: وعد دفع 02/05') !== false, json_encode($r5->invoke($k5, '2032-05'), JSON_UNESCAPED_UNICODE));
     // 1.9.3: اللي اتسجل عليه "مش هيجدد" أو واقف ← فلوسه مبتتحسبش عليها
     $m->set_renewal_status($c, 'lost');
     $k3 = new Dse_kpi_model(); $k3->db = $db; $k3->studio = $m; $k3->fixed_time = $k->fixed_time;
