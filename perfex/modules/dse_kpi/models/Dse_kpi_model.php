@@ -778,9 +778,23 @@ class Dse_kpi_model extends App_Model
         }
         // 1.9.2: التنبيه اللي اتفتح قبل الفترة ولسه مفتوح (أو اتقفل جوّاها) بيتحسب برضه — المحتوى كان خلصان في الفترة دي
         $flag = $this->rows('SELECT DISTINCT clientid FROM ' . $this->tbl('dse_alerts') . " WHERE alert_key = 'no_content' AND created_at <= ? AND created_at >= ? AND (created_at >= ? OR handled_at IS NULL OR handled_at >= ?)", [$end . ' 23:59:59', date('Y-m-d', strtotime($start . ' -30 days')), $start, $start]);
-        $ids  = array_intersect(array_map('intval', array_column($flag, 'clientid')), array_map('intval', array_column($clients, 'clientid')));
-        return $this->result(100 * (1 - count($ids) / count($clients)), (count($clients) - count($ids)) . ' من ' . count($clients) . ' عميل محتواهم مخلصش',
-            array_map(function ($cid) { return $this->company($cid) . ': جاله تنبيه "محتاج ييجي يصوّر"'; }, array_values($ids)));
+        $act  = array_map('intval', array_column($clients, 'clientid'));
+        $why  = [];
+        foreach (array_intersect(array_map('intval', array_column($flag, 'clientid')), $act) as $cid) {
+            $why[$cid] = $this->company($cid) . ': جاله تنبيه "محتاج ييجي يصوّر"';
+        }
+        // 1.9.6: الشهر الحالي ← كمان اللي محتواه خلصان دلوقتي فعلًا ومفيش تصوير محجوز (حتى لو التنبيه اتقفل أو ماتعملش)
+        [, , $until] = $this->range($month);
+        if ($this->studio && $until === $this->today() && method_exists($this->studio, 'content_runway')) {
+            foreach ($this->studio->content_runway() as $x) {
+                $cid = (int) $x['clientid'];
+                if (isset($why[$cid]) || !in_array($cid, $act, true) || $x['next_session'] || $x['reels_left'] <= 0 || $x['ready'] > 0 || $this->paused($cid, $this->today())) {
+                    continue;
+                }
+                $why[$cid] = $this->company($cid) . ': المحتوى خلصان دلوقتي (' . $x['type_name'] . ') ومفيش تصوير محجوز';
+            }
+        }
+        return $this->result(100 * (1 - count($why) / count($clients)), (count($clients) - count($why)) . ' من ' . count($clients) . ' عميل محتواهم مخلصش', array_values($why));
     }
 
     private function m_alerts_24h($month)

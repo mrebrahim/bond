@@ -4173,7 +4173,9 @@ class Dse_studio_model extends App_Model
                     continue;
                 }
                 $filmed    = (float) ($this->row('SELECT SUM(actual_qty) s FROM ' . $this->tbl('dse_sessions') . " WHERE clientid = ? AND status = 'done' AND type = ?", [$cid, $type])['s'] ?? 0);
-                $published = (int) ($this->row('SELECT COUNT(*) n FROM ' . $this->tbl('dse_posts') . " WHERE clientid = ? AND type = ? AND (source IS NULL OR source NOT IN ('voice','repost'))", [$cid, $type])['n'] ?? 0); // ريل الفويس والريل القديم مش من التصوير
+                // 2.10.3: اللي نزل قبل أول تصوير في السيستم كان من تصوير قديم (قبل السيستم) ← مش بيتخصم من المخزون
+                $first     = $this->row('SELECT MIN(start_at) d FROM ' . $this->tbl('dse_sessions') . " WHERE clientid = ? AND status = 'done' AND type = ?", [$cid, $type])['d'] ?? null;
+                $published = (int) ($this->row('SELECT COUNT(*) n FROM ' . $this->tbl('dse_posts') . " WHERE clientid = ? AND type = ? AND (source IS NULL OR source NOT IN ('voice','repost'))" . ($first ? ' AND published_at >= ?' : ''), $first ? [$cid, $type, $first] : [$cid, $type])['n'] ?? 0); // ريل الفويس والريل القديم مش من التصوير
                 $recent    = (int) ($this->row('SELECT COUNT(*) n FROM ' . $this->tbl('dse_posts') . ' WHERE clientid = ? AND type = ? AND published_at >= ?', [$cid, $type, $from])['n'] ?? 0);
                 $sched     = count(array_filter($slots, function ($t) use ($type) { return $t === $type; }));
                 // في الأسبوع: من مواعيد التنزيل، وإلا من آخر 4 أسابيع، وإلا الافتراضي (للريلز) / حلقة في الأسبوع (للبودكاست)
@@ -4742,13 +4744,13 @@ class Dse_studio_model extends App_Model
                 $row($x['clientid']);
             }
             $need = !$x['next_session'] && $x['reels_left'] > 0 && ($x['ready'] <= 0 || $x['days_left'] <= 7 || $x['days_since_film'] >= $gap);
-            $film = $x['last_film'] ? 'مصوّرش من ' . (int) $x['days_since_film'] . ' يوم' : 'لسه مصوّرش';
+            $film = $x['last_film'] ? ((int) $x['days_since_film'] === 0 ? 'صوّر النهارده' : 'آخر تصوير من ' . (int) $x['days_since_film'] . ' يوم') : 'لسه مصوّرش';
             if ($x['next_session']) {
                 $c = ['level' => 'ok', 'text' => '📅 تصوير ' . dse_day($x['next_session'])];
             } elseif ($x['reels_left'] <= 0) {
                 $c = ['level' => 'ok', 'text' => 'رصيد ' . $x['type_name'] . ' خلص'];
             } elseif ($need && $x['ready'] <= 0) {
-                $c = ['level' => 'red', 'text' => 'المحتوى خلص — ' . $film . ' · فاضله ' . dse_num($x['reels_left']) . ' ' . $x['unit']];
+                $c = ['level' => 'red', 'text' => 'المحتوى خلص (اتصوّر ' . dse_num($x['filmed']) . ' · نزل ' . (int) $x['published'] . ') — ' . $film . ' · فاضله ' . dse_num($x['reels_left']) . ' ' . $x['unit']];
             } elseif ($need) {
                 $c = ['level' => 'yellow', 'text' => ($x['ready'] > 0 ? 'يكفي ' . ($x['runout'] ? 'لحد ' . dse_day($x['runout']) : (int) $x['days_left'] . ' يوم') : '') . ($x['days_since_film'] >= $gap ? ' · ' . $film : '')];
             } else {

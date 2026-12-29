@@ -726,12 +726,17 @@ test('مين محتاج ييجي يصوّر: الجاهز = اتصوّر − ن�
     // (ب) اتصوّر 6 ونزل 2 (في 4 أسابيع) وصوّر من 3 أيام ← كفاية ← مفيش تنبيه
     $db->insert('tblclients', ['company' => 'عنده محتوى']); $b = $db->insert_id();
     $pb = $m->create_package($b, 'G', 8000, '2026-10-01', 60, ['reel' => 10]); $m->record_payment($pb, 8000, '2026-10-01');
-    $sess($b, $pb, 6, '2026-10-26'); $post($b, 2, '2026-10-20');
+    $sess($b, $pb, 6, '2026-10-26'); $post($b, 2, '2026-10-27');
     // (ج) مصوّرش من 10 أيام بس عنده ميعاد جاي ← مفيش تنبيه
     $db->insert('tblclients', ['company' => 'جاي يصوّر']); $cc = $db->insert_id();
     $pc = $m->create_package($cc, 'G', 8000, '2026-10-01', 60, ['reel' => 10]); $m->record_payment($pc, 8000, '2026-10-01');
     $sess($cc, $pc, 2, '2026-10-19'); $sess($cc, $pc, 2, '2026-11-02', 'booked');
+    // (د) 2.10.3: نزله 5 ريلز قبل أول تصوير في السيستم (تصوير قديم) وبعدين صوّر 3 ← الجاهز 3 مش 0
+    $db->insert('tblclients', ['company' => 'قبل السيستم']); $dd = $db->insert_id();
+    $pd = $m->create_package($dd, 'G', 8000, '2026-10-01', 60, ['reel' => 10]); $m->record_payment($pd, 8000, '2026-10-01');
+    $post($dd, 5, '2026-10-05'); $sess($dd, $pd, 3, '2026-10-27');
     $rw = []; foreach ($m->content_runway() as $r) { $rw[$r['clientid']] = $r; }
+    ok($rw[$dd]['ready'] == 3 && $rw[$dd]['published'] === 0, json_encode($rw[$dd], JSON_UNESCAPED_UNICODE));
     ok($rw[$a]['ready'] == 0 && $rw[$b]['ready'] == 4 && $rw[$b]['rate'] == 0.5 && $rw[$b]['days_left'] === 56 && $rw[$cc]['next_session'], json_encode([$rw[$a], $rw[$b]], JSON_UNESCAPED_UNICODE));
     $new = $m->check_content_runway();
     $mine = function ($ids, $c) { return array_values(array_filter($ids, function ($id) use ($c) { return q('SELECT clientid FROM tbldse_alerts WHERE id = ?', [$id])[0]['clientid'] == $c; })); };
@@ -1621,7 +1626,8 @@ test('المحتوى والمتابعة: نزل في مواعيده · السك�
     $a = $k->compute(16, '2028-03')['metrics'];
     // 3 عملاء × أسبوعين كاملين = 6: الأول (أسبوع 1 و 2) + مجددش (أسبوع 1 — التنبيه) + جدد (أسبوع 1 — تنبيه اتقفل 7/3) = 4 ← والتاسع (أسبوع 2) لجدد؟ لأ
     ok(abs($a['client_followup']['score'] - 66.7) < 0.1, json_encode($a['client_followup'], JSON_UNESCAPED_UNICODE));
-    ok(abs($a['runway']['score'] - 66.7) < 0.1 && strpos($a['runway']['items'][0], 'مجددش') === 0, json_encode($a['runway'], JSON_UNESCAPED_UNICODE));
+    // التنبيه (مجددش) + محتواه خلصان دلوقتي فعلًا ومفيش تصوير (جدد) — 1.9.6
+    ok(abs($a['runway']['score'] - 33.3) < 0.1 && strpos($a['runway']['items'][0], 'مجددش') === 0 && strpos($a['runway']['items'][1], 'المحتوى خلصان دلوقتي') !== false, json_encode($a['runway'], JSON_UNESCAPED_UNICODE));
     // 4 تنبيهات (الواتساب مش محسوب): اتقفل في ساعتين ✓ · بعد 72 ساعة ✗ · مفتوح ✗ · "مالوش جروب" (من نشر البوست) مفتوح ✗
     ok($a['alerts_24h']['score'] == 25 && strpos(implode(' ', $a['alerts_24h']['items']), 'مالوش جروب') !== false && count($a['alerts_24h']['items']) === 3, json_encode($a['alerts_24h'], JSON_UNESCAPED_UNICODE));
     ok($a['renewal']['score'] == 50 && strpos($a['renewal']['items'][0], 'مجددش') === 0, json_encode($a['renewal'], JSON_UNESCAPED_UNICODE));
