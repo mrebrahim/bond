@@ -695,6 +695,10 @@ class Dse_studio extends AdminController
                         $n = $m->submit_plan($plan['id']);
                         set_alert('success', 'الخطة (' . $n . ' موضوع) اتبعتت للمراجعة ✅ — إبراهيم ومينا وأندرو وصلهم تنبيه');
                         break;
+                    case 'sent_pdf':
+                        $m->mark_plan_sent_pdf($plan['id'], (string) $this->input->post('note'));
+                        set_alert('success', '📄 الخطة اتعلّمت "اتبعتت PDF" ✅ — مفيش حاجة اتبعتت واتساب');
+                        break;
                     case 'approve':
                         $m->review_plan($plan['id'], true, (string) $this->input->post('note'));
                         set_alert('success', 'الخطة اتوافق عليها ✅');

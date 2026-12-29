@@ -66,7 +66,9 @@ $item_form = function ($it) use ($plan, $pillars, $statuses, $ptypes, $month, $s
     </div>
     <div>
       <?php if (in_array($plan['review_status'] ?? '', ['', 'requested', 'returned'], true) || empty($plan['review_status'])) { ?>
-        <?= form_open($self, ['class' => 'inline-block', 'onsubmit' => "return confirm('تبعت الخطة للمراجعة؟')"]); ?><input type="hidden" name="action" value="submit"><button class="btn btn-primary btn-sm">📤 ابعت الخطة للمراجعة</button><?= form_close(); ?>
+        <span class="small text-muted">الخطة اتبعتت للدكتور؟</span>
+        <?= form_open($self, ['class' => 'inline-block', 'onsubmit' => "return confirm('الخطة اتعملت PDF واتبعتت للدكتور؟ (مفيش واتساب هيتبعت من هنا)')"]); ?><input type="hidden" name="action" value="sent_pdf"><button class="btn btn-success btn-sm">✅ أيوه — اتبعتت PDF</button><?= form_close(); ?>
+        <?= form_open($self, ['class' => 'inline-block', 'onsubmit' => "return confirm('تبعت الخطة للمراجعة جوه السيستم؟ (لإبراهيم ومينا وأندرو — مش للدكتور)')"]); ?><input type="hidden" name="action" value="submit"><button class="btn btn-default btn-sm" title="لو المواضيع متكتبة في الكالندر">📤 ابعتها للمراجعة جوه السيستم</button><?= form_close(); ?>
       <?php } ?>
       <?php if (($plan['review_status'] ?? '') === 'submitted' && !empty($can_review)) { ?>
         <?= form_open($self, ['class' => 'form-inline inline-block']); ?>

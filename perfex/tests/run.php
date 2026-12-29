@@ -2552,6 +2552,23 @@ test('KPI مارينا 1.9.2: اللي فاضل من قبل الفترة بيت�
     $m->fixed_time = strtotime('2026-11-02 10:00:00');
 });
 
+test('الخطة اتبعتت PDF (أيوه / لأ): من غير مواضيع ولا مراجعة · التاسك بتتقفل · الميعاد بيتحسب · مفيش واتساب', function () use ($m, $db) {
+    $m->fixed_time = strtotime('2033-02-01 10:00:00');
+    $db->insert('tblclients', ['company' => 'د/خطة PDF']); $c = $db->insert_id();
+    $m->create_package($c, 'شهري', 5000, '2033-02-01', 30, ['reel' => 8]);
+    $p = $m->content_plan($c, '2033-02');
+    ok($p['review_status'] === 'requested', json_encode($p, JSON_UNESCAPED_UNICODE));
+    $wa = count(q('SELECT id FROM tbldse_wa_outbox'));
+    $m->mark_plan_sent_pdf($p['id'], 'اتبعت على الجروب');
+    $p = $m->content_plan($c, '2033-02');
+    ok($p['review_status'] === 'approved' && substr($p['submitted_at'], 0, 10) === '2033-02-01' && strpos($p['review_note'], 'PDF') !== false, json_encode($p, JSON_UNESCAPED_UNICODE));
+    ok(!$p['task_id'] || (int) q('SELECT status FROM tbltasks WHERE id = ?', [$p['task_id']])[0]['status'] === 5, 'التاسك اتقفلت');
+    ok(count(q('SELECT id FROM tbldse_wa_outbox')) === $wa, 'مفيش واتساب');
+    ok(($m->plan_state($p)[0] ?? '') === '✅ اتوافق عليها');
+    throws(function () use ($m, $p) { $m->mark_plan_sent_pdf($p['id']); }, 'متعلّمة خلاص');
+    $m->fixed_time = strtotime('2026-11-02 10:00:00');
+});
+
 test('بلاجين الـ KPI لوحدها (من غير الاستوديو): التاسكات شغالة والمؤشرات التانية من غير داتا', function () {
     $d = new FakeDb();
     foreach (dse_kpi_schema() as $t => $def) { foreach (dse_kpi_create_sql($t, $def, 'tbl', 'sqlite') as $sql) { $d->pdo->exec(str_replace('`', '"', $sql)); } }

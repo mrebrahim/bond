@@ -5006,6 +5006,29 @@ class Dse_studio_model extends App_Model
         return count($items);
     }
 
+    /**
+     * 2.10.5: الخطة اتعملت PDF واتبعتت للدكتور برا السيستم ← "اتبعتت" على طول (من غير مواضيع ولا مراجعة جوه السيستم).
+     * ميعاد مادونا بيتحسب من دلوقتي (أول مرة). مفيش واتساب بيتبعت.
+     */
+    public function mark_plan_sent_pdf($plan_id, $note = '')
+    {
+        $plan = $this->row('SELECT * FROM ' . $this->tbl('dse_content_plans') . ' WHERE id = ?', [(int) $plan_id]);
+        if (!$plan) {
+            throw new Exception('الخطة مش موجودة');
+        }
+        if ($plan['review_status'] === 'approved') {
+            throw new Exception('الخطة دي متعلّمة خلاص');
+        }
+        $note = trim((string) $note);
+        $this->db->update($this->tbl('dse_content_plans'), ['review_status' => 'approved', 'submitted_at' => $plan['submitted_at'] ?: $this->now(), 'reviewed_at' => $this->now(),
+            'reviewed_by' => $this->staff_id(), 'review_note' => '📄 اتبعتت PDF' . ($note !== '' ? ': ' . mb_substr($note, 0, 450) : ''), 'updated_at' => $this->now()], ['id' => (int) $plan['id']]);
+        if ($plan['task_id'] && $this->db->table_exists($this->tbl('tasks'))) {
+            $this->db->query('UPDATE ' . $this->tbl('tasks') . ' SET status = 5, datefinished = COALESCE(datefinished, ?) WHERE id = ?', [$this->now(), (int) $plan['task_id']]);
+        }
+        $this->db->query('UPDATE ' . $this->tbl('dse_alerts') . ' SET handled_at = ?, handled_by = ?, resolution = ? WHERE dedupe_key IN (?, ?) AND handled_at IS NULL',
+            [$this->now(), $this->staff_id(), 'اتبعتت PDF', 'plan_review:' . (int) $plan['id'], 'plan_returned:' . (int) $plan['id']]);
+    }
+
     /** إبراهيم / مينا / أندرو: وافق ✅ أو رجّعها بتعديل ↩️ (السبب إجباري) */
     public function review_plan($plan_id, $approve, $note = '')
     {
