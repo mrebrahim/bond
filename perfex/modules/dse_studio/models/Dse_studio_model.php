@@ -4172,15 +4172,22 @@ class Dse_studio_model extends App_Model
                 if (!isset($bal[$type])) {
                     continue;
                 }
-                $filmed    = (float) ($this->row('SELECT SUM(actual_qty) s FROM ' . $this->tbl('dse_sessions') . " WHERE clientid = ? AND status = 'done' AND type = ?", [$cid, $type])['s'] ?? 0);
-                // 2.10.3: اللي نزل قبل أول تصوير في السيستم كان من تصوير قديم (قبل السيستم) ← مش بيتخصم من المخزون
-                $first     = $this->row('SELECT MIN(start_at) d FROM ' . $this->tbl('dse_sessions') . " WHERE clientid = ? AND status = 'done' AND type = ?", [$cid, $type])['d'] ?? null;
-                $published = (int) ($this->row('SELECT COUNT(*) n FROM ' . $this->tbl('dse_posts') . " WHERE clientid = ? AND type = ? AND (source IS NULL OR source NOT IN ('voice','repost'))" . ($first ? ' AND published_at >= ?' : ''), $first ? [$cid, $type, $first] : [$cid, $type])['n'] ?? 0); // ريل الفويس والريل القديم مش من التصوير
+                // 2.10.4: الجاهز = أكبر (اللي اتصوّر من جلسة معيّنة لحد دلوقتي − اللي نزل من يومها) على كل الجلسات.
+                // يعني الجلسة الأخيرة متاكلهاش ريلز نزلت قبلها (تصوير قديم / تسجيل ناقص) — اللي لسه متصوّر ومنزلش بيفضل جاهز
+                $src     = " AND (source IS NULL OR source NOT IN ('voice','repost'))"; // ريل الفويس والريل القديم مش من التصوير
+                $ready   = 0.0;
+                $cum     = 0.0;
+                foreach ($this->rows('SELECT start_at, actual_qty FROM ' . $this->tbl('dse_sessions') . " WHERE clientid = ? AND status = 'done' AND type = ? ORDER BY start_at DESC", [$cid, $type]) as $ss) {
+                    $cum += (float) $ss['actual_qty'];
+                    $pub  = (int) ($this->row('SELECT COUNT(*) n FROM ' . $this->tbl('dse_posts') . ' WHERE clientid = ? AND type = ? AND published_at >= ?' . $src, [$cid, $type, $ss['start_at']])['n'] ?? 0);
+                    $ready = max($ready, $cum - $pub);
+                }
+                $filmed    = $cum; // للعرض: الإجمالي
+                $published = (int) ($this->row('SELECT COUNT(*) n FROM ' . $this->tbl('dse_posts') . ' WHERE clientid = ? AND type = ?' . $src, [$cid, $type])['n'] ?? 0);
                 $recent    = (int) ($this->row('SELECT COUNT(*) n FROM ' . $this->tbl('dse_posts') . ' WHERE clientid = ? AND type = ? AND published_at >= ?', [$cid, $type, $from])['n'] ?? 0);
                 $sched     = count(array_filter($slots, function ($t) use ($type) { return $t === $type; }));
                 // في الأسبوع: من مواعيد التنزيل، وإلا من آخر 4 أسابيع، وإلا الافتراضي (للريلز) / حلقة في الأسبوع (للبودكاست)
                 $rate      = $sched > 0 ? $sched : ($recent > 0 ? $recent / 4 : ($type === 'reel' ? $def : 1));
-                $ready     = max(0, $filmed - $published);
                 $plan      = $sched > 0 ? $this->schedule_runout($cid, $ready, $slots, $type) : ['runout' => null, 'days' => null, 'upcoming' => $slots ? $this->schedule_runout($cid, 0, $slots, $type)['upcoming'] : []];
                 $out[] = [
                     'clientid' => $cid, 'company' => $c['company'], 'package' => $pkg, 'type' => $type, 'unit' => $unit, 'type_name' => dse_type_name($type),

@@ -736,7 +736,16 @@ test('مين محتاج ييجي يصوّر: الجاهز = اتصوّر − ن�
     $pd = $m->create_package($dd, 'G', 8000, '2026-10-01', 60, ['reel' => 10]); $m->record_payment($pd, 8000, '2026-10-01');
     $post($dd, 5, '2026-10-05'); $sess($dd, $pd, 3, '2026-10-27');
     $rw = []; foreach ($m->content_runway() as $r) { $rw[$r['clientid']] = $r; }
-    ok($rw[$dd]['ready'] == 3 && $rw[$dd]['published'] === 0, json_encode($rw[$dd], JSON_UNESCAPED_UNICODE));
+    ok($rw[$dd]['ready'] == 3, json_encode($rw[$dd], JSON_UNESCAPED_UNICODE));
+    // (هـ) 2.10.4: اتصوّر 6 ونزل 9 (تسجيل ناقص قديم) وبعدين جه صوّر 4 من يومين ← الـ 4 جاهزين مش صفر
+    $db->insert('tblclients', ['company' => 'زي ميشيل']); $ee = $db->insert_id();
+    $pe = $m->create_package($ee, 'G', 8000, '2026-10-01', 60, ['reel' => 20]); $m->record_payment($pe, 8000, '2026-10-01');
+    $sess($ee, $pe, 6, '2026-10-02'); $post($ee, 9, '2026-10-10'); $sess($ee, $pe, 4, '2026-10-27');
+    $rw = []; foreach ($m->content_runway() as $r) { $rw[$r['clientid']] = $r; }
+    ok($rw[$ee]['ready'] == 4 && $rw[$ee]['filmed'] == 10 && $rw[$ee]['published'] === 9, json_encode($rw[$ee], JSON_UNESCAPED_UNICODE));
+    $post($ee, 1, '2026-10-28');
+    $rw = []; foreach ($m->content_runway() as $r) { $rw[$r['clientid']] = $r; }
+    ok($rw[$ee]['ready'] == 3, 'نزل واحد بعد التصوير ← فاضل 3');
     ok($rw[$a]['ready'] == 0 && $rw[$b]['ready'] == 4 && $rw[$b]['rate'] == 0.5 && $rw[$b]['days_left'] === 56 && $rw[$cc]['next_session'], json_encode([$rw[$a], $rw[$b]], JSON_UNESCAPED_UNICODE));
     $new = $m->check_content_runway();
     $mine = function ($ids, $c) { return array_values(array_filter($ids, function ($id) use ($c) { return q('SELECT clientid FROM tbldse_alerts WHERE id = ?', [$id])[0]['clientid'] == $c; })); };
