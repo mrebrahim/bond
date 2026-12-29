@@ -1190,9 +1190,13 @@ class Dse_kpi_model extends App_Model
         // 1.9.7: الفيديو اللي نزل قبل الفترة (لحد 30 يوم) ولسه رأي العميل ماتسجلش ← بيتحسب برضه
         $from  = max(date('Y-m-d', strtotime($start . ' -30 days')), $this->ratings_since()); // اللي نزل قبل بداية التقييمات مش محسوب
         $posts = $this->rows('SELECT p.id, p.clientid, p.published_at, (SELECT MIN(r.created_at) FROM ' . $this->tbl('dse_kpi_ratings') . ' r WHERE r.post_id = p.id) AS rated_at
-            FROM ' . $this->tbl('dse_posts') . ' p WHERE p.published_at BETWEEN ? AND ?' . $this->not_repost() . ' ORDER BY p.published_at', [$from, $cut]);
-        $posts = array_values(array_filter($posts, function ($p) use ($start) {
-            return $p['published_at'] >= $start || !$p['rated_at']; // اللي قبل الفترة واتسجل ← اتحسب عليها الشهر اللي فات
+            FROM ' . $this->tbl('dse_posts') . ' p WHERE p.published_at BETWEEN ? AND ?' . $this->not_repost() . ' ORDER BY p.published_at', [$from, $end . ' 23:59:59']);
+        $posts = array_values(array_filter($posts, function ($p) use ($start, $cut) {
+            if ($p['published_at'] < $start) {
+                return !$p['rated_at'] && $p['published_at'] <= $cut; // اللي قبل الفترة واتسجل ← اتحسب عليها الشهر اللي فات
+            }
+            // 1.9.8: اللي اتسجل رأيه في ميعاده بيتحسب لها على طول — اللي لسه ماتسجلش بيستنى يومين
+            return $p['published_at'] <= $cut || ($p['rated_at'] && strtotime($p['rated_at']) - strtotime($p['published_at']) <= 2 * 86400);
         }));
         if (!$posts) {
             return $this->result(null, 'مفيش فيديوهات نزلت من يومين أو أكتر');

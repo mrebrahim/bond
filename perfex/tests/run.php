@@ -2531,6 +2531,11 @@ test('KPI مارينا 1.9.2: اللي فاضل من قبل الفترة بيت�
     $db->insert('tbldse_posts', ['clientid' => $c2, 'type' => 'reel', 'post_url' => 'https://x/cv-rate', 'published_at' => '2032-04-28 18:00:00']);
     $rl = $call('m_ratings_logged');
     ok($rl['score'] !== null && strpos(implode(' ', $rl['items']), 'د. خلصان') !== false && strpos(implode(' ', $rl['items']), 'لسه ماتسجلش') !== false, json_encode($rl, JSON_UNESCAPED_UNICODE));
+    // 1.9.8: فيديو نزل امبارح واتسجل رأيه ← بيتحسب لها على طول (من غير ما يستنى يومين)
+    $db->insert('tbldse_posts', ['clientid' => $c2, 'type' => 'reel', 'post_url' => 'https://x/cv-rate2', 'published_at' => '2032-05-02 18:00:00']); $pp = $db->insert_id();
+    $db->insert('tbldse_kpi_ratings', ['post_id' => $pp, 'clientid' => $c2, 'aspect' => 'content', 'score' => 5, 'source' => 'call', 'created_at' => '2032-05-03 09:00:00']);
+    $rl = $call('m_ratings_logged');
+    ok(strpos($rl['value'], '1 من 2') === 0, json_encode($rl, JSON_UNESCAPED_UNICODE));
     // 1.9.3: اللي اتسجل عليه "مش هيجدد" أو واقف ← فلوسه مبتتحسبش عليها
     $m->set_renewal_status($c, 'lost');
     $k3 = new Dse_kpi_model(); $k3->db = $db; $k3->studio = $m; $k3->fixed_time = $k->fixed_time;
