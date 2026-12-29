@@ -1125,7 +1125,7 @@ class Dse_kpi_model extends App_Model
         $cut   = min($end . ' 23:59:59', date('Y-m-d H:i:s', $this->t() - 2 * 86400));
         $start = max($start, $this->ratings_since()); // اللي نزل قبل بداية التقييمات مش محسوب
         $posts = $this->rows('SELECT p.id, p.clientid, p.published_at, (SELECT MIN(r.created_at) FROM ' . $this->tbl('dse_kpi_ratings') . ' r WHERE r.post_id = p.id) AS rated_at
-            FROM ' . $this->tbl('dse_posts') . ' p WHERE p.published_at BETWEEN ? AND ? ORDER BY p.published_at', [$start, $cut]);
+            FROM ' . $this->tbl('dse_posts') . ' p WHERE p.published_at BETWEEN ? AND ?' . $this->not_repost() . ' ORDER BY p.published_at', [$start, $cut]);
         if (!$posts) {
             return $this->result(null, 'مفيش فيديوهات نزلت من يومين أو أكتر');
         }
@@ -1186,6 +1186,12 @@ class Dse_kpi_model extends App_Model
     }
 
     /** الفيديوهات اللي نزلت آخر 30 يوم (ومن بداية التقييمات) ولسه محدش سجّل رأي العميل فيها (الأقدم فوق) */
+    /** الريل القديم اللي اتنزل تاني (بوست طوارئ) مالوش تقييم */
+    private function not_repost()
+    {
+        return $this->db->field_exists('source', $this->tbl('dse_posts')) ? " AND (p.source IS NULL OR p.source <> 'repost')" : '';
+    }
+
     public function pending_ratings($days = 30)
     {
         $this->ensure_schema();
@@ -1194,7 +1200,7 @@ class Dse_kpi_model extends App_Model
         }
         $from = max(date('Y-m-d', $this->t() - $days * 86400), $this->ratings_since());
         $rows = $this->rows('SELECT p.*, c.company FROM ' . $this->tbl('dse_posts') . ' p JOIN ' . $this->tbl('clients') . ' c ON c.userid = p.clientid
-            WHERE p.published_at BETWEEN ? AND ? AND NOT EXISTS (SELECT 1 FROM ' . $this->tbl('dse_kpi_ratings') . ' r WHERE r.post_id = p.id) ORDER BY p.published_at, p.id',
+            WHERE p.published_at BETWEEN ? AND ?' . $this->not_repost() . ' AND NOT EXISTS (SELECT 1 FROM ' . $this->tbl('dse_kpi_ratings') . ' r WHERE r.post_id = p.id) ORDER BY p.published_at, p.id',
             [$from, $this->now()]);
         foreach ($rows as &$r) {
             if (!(int) $r['shooter_id'] && $r['type'] !== 'design' && $this->has('dse_sessions')) {

@@ -23,7 +23,13 @@
               <label>النوع</label>
               <select name="type" class="form-control">
                 <?php foreach (dse_post_types() as $t => $pt) { ?><option value="<?= $t; ?>"><?= $pt['label']; ?><?= $t === 'design' ? ' (بيتخصم من الرصيد)' : ''; ?></option><?php } ?>
+                <optgroup label="🚨 بوست طوارئ — العميل مصوّرش">
+                  <option value="em_repost">🔁 ريل قديم بيتنزل تاني (مش بيتخصم)</option>
+                  <option value="em_design">🎨 تصميم / صورة طوارئ (مش بيتخصم — حتى لو مالوش تصميمات)</option>
+                  <option value="em_voice">🎙 ريل على فويس العميل (بيتخصم ريل)</option>
+                </optgroup>
               </select>
+              <p class="small text-muted" style="margin:4px 0 0">🚨 الطوارئ بيتحسب في "البوستات نزلت في مواعيدها" لمادونا عادي، وبيقفل ميعاد الريل بتاع اليوم.</p>
             </div>
             <div class="form-group">
               <label>لينك البوست</label>

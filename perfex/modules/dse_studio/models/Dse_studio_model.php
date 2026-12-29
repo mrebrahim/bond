@@ -1622,12 +1622,17 @@ class Dse_studio_model extends App_Model
         if (!preg_match('~^https?://~i', $post_url)) {
             throw new Exception('حط لينك البوست (https://...)');
         }
+        // 🚨 بوست طوارئ (العميل مصوّرش): ريل قديم اتنزل تاني / تصميم أو صورة ← مش بيتخصموا · ريل على فويس العميل ← بيتخصم ريل
+        $em = ['em_repost' => ['reel', 'repost'], 'em_design' => ['design', 'sub'], 'em_voice' => ['reel', 'voice']][$type] ?? null;
+        if ($em) {
+            $type = $em[0];
+        }
         if (!isset(dse_post_types()[$type])) {
             throw new Exception('نوع البوست غلط');
         }
         $pkg    = $this->active_package($clientid);
         $rescue = in_array($type, ['reel', 'design'], true) ? $this->rescue_for_post($clientid, substr($when, 0, 10)) : null;
-        $source = $rescue && $type === 'design' ? 'sub' : ($rescue && $type === 'reel' && $rescue['status'] === 'voice' ? 'voice' : null);
+        $source = $em ? $em[1] : ($rescue && $type === 'design' ? 'sub' : ($rescue && $type === 'reel' && $rescue['status'] === 'voice' ? 'voice' : null));
         if ($type === 'design' && $source !== 'sub') {
             try {
                 $pkg = $this->package_for($clientid, 'design', 1); // أي باقة شغالة فيها تصميم فاضل
@@ -1643,7 +1648,7 @@ class Dse_studio_model extends App_Model
         $this->db->insert($this->tbl('dse_posts'), [
             'clientid' => (int) $clientid, 'package_id' => $pkg ? (int) $pkg['id'] : null, 'type' => $type,
             'title' => $title, 'post_url' => $post_url, 'published_by' => $this->staff_id(), 'published_at' => $when, 'scheduled' => $sched ? 1 : 0,
-            'shooter_id' => $type === 'design' || $source === 'voice' || !(int) $shooter_id ? null : (int) $shooter_id, 'editor_id' => (int) $editor_id ?: null, 'rate_token' => $token,
+            'shooter_id' => $type === 'design' || in_array($source, ['voice', 'repost'], true) || !(int) $shooter_id ? null : (int) $shooter_id, 'editor_id' => (int) $editor_id ?: null, 'rate_token' => $token,
             'source' => $source,
         ]);
         $id = (int) $this->db->insert_id();
@@ -1654,13 +1659,13 @@ class Dse_studio_model extends App_Model
             try {
                 $rp = $this->package_for($clientid, 'reel', 1);
                 $this->db->update($this->tbl('dse_posts'), ['package_id' => (int) $rp['id']], ['id' => $id]);
-                $this->add_usage($rp['id'], 'reel', 1, 'post', null, $id, 'ريل على فويس العميل (إنقاذ ميعاد ' . dse_day($rescue['slot_day']) . ')');
+                $this->add_usage($rp['id'], 'reel', 1, 'post', null, $id, 'ريل على فويس العميل' . ($rescue ? ' (إنقاذ ميعاد ' . dse_day($rescue['slot_day']) . ')' : ' (بوست طوارئ)'));
             } catch (Exception $e) {
                 // مفيش رصيد ريلز ← البوست بيتسجل عادي من غير خصم
             }
         }
         if ($rescue) {
-            $this->finish_rescue($rescue, $type === 'design' ? 'design' : ($source === 'voice' ? 'reel_voice' : 'reel_film'), $id);
+            $this->finish_rescue($rescue, $type === 'design' ? 'design' : ($source === 'voice' ? 'reel_voice' : ($source === 'repost' ? 'repost' : 'reel_film')), $id);
         }
         $feedback = $this->opt('dse_kpi_internal_rating', '1') === '1' && function_exists('site_url')
             ? site_url('dse_studio/rate/p/' . $token) // تقييم من السيستم ← بيتحسب في الـ KPI للمصوّر والمونتير
@@ -1881,7 +1886,7 @@ class Dse_studio_model extends App_Model
     private function finish_rescue(array $x, $outcome, $post_id)
     {
         $this->db->update($this->tbl('dse_slot_rescue'), ['status' => 'done', 'outcome' => $outcome, 'post_id' => (int) $post_id, 'resolved_at' => $this->now()], ['id' => $x['id']]);
-        $this->close_rescue_alerts($x['id'], null, ['design' => 'نزل تصميم بدل الريل', 'reel_voice' => 'نزل ريل على الفويس', 'reel_film' => 'نزل ريل'][$outcome]);
+        $this->close_rescue_alerts($x['id'], null, ['design' => 'نزل تصميم بدل الريل', 'reel_voice' => 'نزل ريل على الفويس', 'reel_film' => 'نزل ريل', 'repost' => 'نزل ريل قديم (طوارئ)'][$outcome]);
     }
 
     private function close_rescue_alerts($rid, $kind, $why)
@@ -4072,7 +4077,7 @@ class Dse_studio_model extends App_Model
                     continue;
                 }
                 $filmed    = (float) ($this->row('SELECT SUM(actual_qty) s FROM ' . $this->tbl('dse_sessions') . " WHERE clientid = ? AND status = 'done' AND type = ?", [$cid, $type])['s'] ?? 0);
-                $published = (int) ($this->row('SELECT COUNT(*) n FROM ' . $this->tbl('dse_posts') . " WHERE clientid = ? AND type = ? AND (source IS NULL OR source <> 'voice')", [$cid, $type])['n'] ?? 0); // ريل الفويس مش من التصوير
+                $published = (int) ($this->row('SELECT COUNT(*) n FROM ' . $this->tbl('dse_posts') . " WHERE clientid = ? AND type = ? AND (source IS NULL OR source NOT IN ('voice','repost'))", [$cid, $type])['n'] ?? 0); // ريل الفويس والريل القديم مش من التصوير
                 $recent    = (int) ($this->row('SELECT COUNT(*) n FROM ' . $this->tbl('dse_posts') . ' WHERE clientid = ? AND type = ? AND published_at >= ?', [$cid, $type, $from])['n'] ?? 0);
                 $sched     = count(array_filter($slots, function ($t) use ($type) { return $t === $type; }));
                 // في الأسبوع: من مواعيد التنزيل، وإلا من آخر 4 أسابيع، وإلا الافتراضي (للريلز) / حلقة في الأسبوع (للبودكاست)

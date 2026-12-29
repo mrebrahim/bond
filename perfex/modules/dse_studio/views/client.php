@@ -745,7 +745,7 @@ $closed_pkgs = array_values(array_filter($packages, function ($p) { return !in_a
                   <?php if ($can_book) { ?>
                     <?= form_open(admin_url('dse_studio/publish/' . $cid)); ?>
                       <div class="row">
-                        <div class="col-xs-4"><select name="type" class="form-control"><?php foreach (dse_post_types() as $t => $pt) { ?><option value="<?= $t; ?>"><?= $pt['label']; ?></option><?php } ?></select></div>
+                        <div class="col-xs-4"><select name="type" class="form-control"><?php foreach (dse_post_types() as $t => $pt) { ?><option value="<?= $t; ?>"><?= $pt['label']; ?></option><?php } ?><optgroup label="🚨 طوارئ — مصوّرش"><option value="em_repost">🔁 ريل قديم تاني (مش بيتخصم)</option><option value="em_design">🎨 تصميم / صورة (مش بيتخصم)</option><option value="em_voice">🎙 ريل على فويس (بيتخصم ريل)</option></optgroup></select></div>
                         <div class="col-xs-8"><input name="post_url" class="form-control" dir="ltr" placeholder="https://instagram.com/p/..." required></div>
                         <div class="col-xs-12 mtop5"><label class="small">ميعاد النزول (فاضي = نزل دلوقتي)</label><input type="datetime-local" name="publish_at" class="form-control" min="<?= date('Y-m-d\TH:i'); ?>"></div>
                       </div>

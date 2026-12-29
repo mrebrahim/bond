@@ -2413,6 +2413,29 @@ test('وقف العميل: مبيتحسبش على الفريق في الـ KPI 
     $m->fixed_time = strtotime('2026-11-02 10:00:00');
 });
 
+test('🚨 بوست طوارئ: ريل قديم تاني ومبيتخصمش ومالوش تقييم · تصميم / صورة مبيتخصمش حتى من غير رصيد تصميمات · ريل على فويس بيتخصم ريل · كله بيتحسب نزل', function () use ($m, $db) {
+    $m->fixed_time = strtotime('2031-03-02 12:00:00');
+    $db->insert('tblclients', ['company' => 'د. طوارئ']); $c = $db->insert_id();
+    $p = $m->create_package($c, 'ريلز بس', 4000, '2031-03-01', 30, ['reel' => 4]);
+    $m->record_payment($p, 4000, '2031-03-01');
+    throws(function () use ($m, $c) { $m->publish_post($c, 'design', 'https://instagram.com/p/em0'); }, 'رصيد التصميمات خلص');
+    $a = $m->publish_post($c, 'em_repost', 'https://instagram.com/p/em1');
+    $b = $m->publish_post($c, 'em_design', 'https://instagram.com/p/em2');
+    ok($m->balance($p)['reel']['remaining'] == 4, 'الريل القديم والتصميم مش بيتخصموا');
+    $v = $m->publish_post($c, 'em_voice', 'https://instagram.com/p/em3');
+    ok($m->balance($p)['reel']['remaining'] == 3, 'ريل الفويس بيتخصم');
+    $rows = q('SELECT id, type, source, shooter_id FROM tbldse_posts WHERE id IN (?, ?, ?) ORDER BY id', [$a, $b, $v]);
+    ok($rows[0]['type'] === 'reel' && $rows[0]['source'] === 'repost' && $rows[0]['shooter_id'] === null && $rows[1]['type'] === 'design' && $rows[1]['source'] === 'sub' && $rows[2]['source'] === 'voice', json_encode($rows));
+    $po = new ReflectionMethod($m, 'posted_on'); $po->setAccessible(true);
+    ok($po->invoke($m, $c, 'reel', '2031-03-02'), 'ميعاد الريل اتقفل');
+    $k = new Dse_kpi_model(); $k->db = $db; $k->studio = $m; $k->fixed_time = $m->fixed_time;
+    $ids = array_map('intval', array_column($k->pending_ratings(), 'id'));
+    ok(!in_array($a, $ids, true) && in_array($v, $ids, true), 'الريل القديم مالوش تقييم');
+    $html = render('publishing', ['clients' => [], 'recent' => [], 'due' => [], 'rescues' => []]);
+    ok(strpos($html, 'em_repost') !== false && strpos($html, 'em_voice') !== false);
+    $m->fixed_time = strtotime('2026-11-02 10:00:00');
+});
+
 test('بلاجين الـ KPI لوحدها (من غير الاستوديو): التاسكات شغالة والمؤشرات التانية من غير داتا', function () {
     $d = new FakeDb();
     foreach (dse_kpi_schema() as $t => $def) { foreach (dse_kpi_create_sql($t, $def, 'tbl', 'sqlite') as $sql) { $d->pdo->exec(str_replace('`', '"', $sql)); } }
